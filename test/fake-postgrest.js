@@ -8,6 +8,7 @@
 //   * PGRST202 (404) when no function matches the name + argument names
 //   * GET/POST/PATCH/DELETE /rest/v1/<table> so tests can attempt direct table access
 import http from "node:http";
+import { listenFetchSafe } from "./ports.js";
 import pg from "pg";
 
 export const KEYS = { publishable: "sb_publishable_test", secret: "sb_secret_test" };
@@ -157,8 +158,7 @@ export async function startFakePostgrest({ connectionString }) {
     }
   });
 
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const { port } = server.address();
+  const port = await listenFetchSafe(server);
   return {
     url: `http://127.0.0.1:${port}`,
     pool,

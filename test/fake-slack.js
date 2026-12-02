@@ -9,6 +9,7 @@
 //   * users.info, conversations.members, auth.test
 //   * 429 + Retry-After when a method is in `throttle`
 import http from "node:http";
+import { listenFetchSafe } from "./ports.js";
 
 export async function startFakeSlack() {
   const users = new Map(); // id -> {id, name, is_bot, token, deleted}
@@ -150,7 +151,7 @@ export async function startFakeSlack() {
     const args = Object.fromEntries(new URLSearchParams(body));
     send(200, methods[method](u, args));
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await listenFetchSafe(server);
 
   return {
     url: `http://127.0.0.1:${server.address().port}/api`,

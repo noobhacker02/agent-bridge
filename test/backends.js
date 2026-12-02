@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { SupabaseAdmin } from "../stores/supabase.js";
+import { FETCH_BAD_PORTS } from "./ports.js";
 import { rmrf } from "./harness.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -186,7 +187,16 @@ export const RELAY = join(ROOT, "relay.js");
 
 // Starts relay.js as a child process. Resolves { url, port, admin key, child, stop(), exited }
 // once it prints its "listening on" line; rejects with the exit code and stderr if it dies first.
-export function startRelayProcess({ env = {}, args = [], tls = false } = {}) {
+// The relay binds RELAY_PORT=0; if the OS hands it a port fetch() refuses ("bad port"), start it again.
+export async function startRelayProcess(opts = {}) {
+  for (let i = 0; ; i++) {
+    const r = await startRelayProcessOnce(opts);
+    if (opts.env?.RELAY_PORT || !FETCH_BAD_PORTS.has(r.port) || i >= 9) return r;
+    await r.stop();
+  }
+}
+
+function startRelayProcessOnce({ env = {}, args = [], tls = false } = {}) {
   const adminKey = env.RELAY_ADMIN_KEY ?? randomBytes(32).toString("hex");
   const childEnv = { ...process.env, RELAY_HOST: "127.0.0.1", RELAY_PORT: "0", ...env };
   for (const k of Object.keys(childEnv)) if (childEnv[k] === undefined) delete childEnv[k];
