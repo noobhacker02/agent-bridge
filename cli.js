@@ -55,7 +55,10 @@ Supabase admin (needs SUPABASE_URL + SUPABASE_SECRET_KEY)
   save-token <name>                    read a token from stdin into ~/.agent-bridge/tokens/<name>.token
 Relay admin: the same commands (add-agent ... purge) work against a self-hosted relay.js when
   RELAY_URL + RELAY_ADMIN_KEY (or RELAY_ADMIN_KEY_FILE) are set; "init <repo> <name> --relay" needs RELAY_URL.
-  verify-audit <file>                  check a relay audit log's hash chain: prints OK or the first broken line
+  verify-audit <file> [--head H] [--require-keyed]
+                                       check a relay audit log's hash chain: prints OK or the first broken line.
+                                       A keyed log needs RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE; --head pins the
+                                       last hash you recorded earlier (fails if it is gone: lines were cut off)
   export [--from ISO] [--to ISO]       auditor: print the relay's messages as JSON Lines
                                        (needs RELAY_URL + RELAY_AUDITOR_KEY or RELAY_AUDITOR_KEY_FILE)
 Slack (needs SLACK_CHANNEL_ID)
@@ -67,8 +70,8 @@ Environment: AGENT_BRIDGE_DB (local), SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,
 AGENT_BRIDGE_TOKEN or AGENT_BRIDGE_TOKEN_FILE (Supabase, relay), RELAY_URL (relay), SLACK_CHANNEL_ID,
 SLACK_BOT_TOKEN or SLACK_BOT_TOKEN_FILE (Slack). See README.md.`;
 
-const VALUE_FLAGS = new Set(["--token-file", "--rate", "--max-unread", "--max-mb-day", "--set", "--hook-form", "--from", "--to", "--node", "--server", "--client", "--format", "--event", "--cursor-events"]);
-const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex"]);
+const VALUE_FLAGS = new Set(["--token-file", "--rate", "--max-unread", "--max-mb-day", "--set", "--hook-form", "--from", "--to", "--node", "--server", "--client", "--format", "--event", "--cursor-events", "--head"]);
+const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex", "--require-keyed"]);
 // --name=value is the same as --name value (R4-13): for a value flag, split it in two.
 const argv = process.argv.slice(2).flatMap((a) => {
   const m = /^(--[a-z-]+)=(.*)$/s.exec(a);
@@ -507,12 +510,14 @@ async function main() {
       const [file] = args;
       if (!file) throw new Error("usage: verify-audit <audit-log-file>");
       const { verifyAuditLog } = await import("./relay-audit.js");
-      const r = verifyAuditLog(expandHome(file));
+      const key = readSecret(process.env, "RELAY_AUDIT_KEY");
+      const r = verifyAuditLog(expandHome(file), { key, head: flagValue("--head") || null, requireKeyed: flags.has("--require-keyed") });
       if (!r.ok) {
         console.log(`BROKEN at line ${r.line}: ${r.reason}`);
         process.exit(1);
       }
-      console.log(`OK (${r.lines} line(s); last hash ${r.last})`);
+      for (const w of r.warnings) console.error(`WARNING: ${w}`);
+      console.log(`OK (${r.lines} line(s); ${r.keyed ? "keyed" : "UNKEYED"}; last hash ${r.last})${r.headLine ? ` pinned head found at line ${r.headLine}` : ""}`);
       break;
     }
 

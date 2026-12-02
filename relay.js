@@ -23,7 +23,7 @@ import net from "node:net";
 import { AGENT_NAME_RE, BridgeError, DEFAULT_ABUSE_LIMITS, charLength, isLoopbackHost, isUuid } from "./stores/common.js";
 import { DLP_MODES, dlpModeFromEnv } from "./stores/dlp.js";
 import { expandHome } from "./store.js";
-import { AuditError, AuditLog } from "./relay-audit.js";
+import { AuditError, AuditLog, UNKEYED_WARNING } from "./relay-audit.js";
 
 export const MAX_BODY_BYTES = 256 * 1024;
 export const MIN_ADMIN_KEY_LENGTH = 32;
@@ -62,6 +62,7 @@ const FLAGS = {
   "--audit-log": "RELAY_AUDIT_LOG",
   "--tls-ca": "RELAY_TLS_CA",
   "--auditor-key-file": "RELAY_AUDITOR_KEY_FILE",
+  "--audit-key-file": "RELAY_AUDIT_KEY_FILE",
   "--min-retention-days": "RELAY_MIN_RETENTION_DAYS",
 };
 
@@ -146,7 +147,7 @@ export function loadConfig(env = process.env, argv = []) {
 
   // A path or key setting that is present but empty is an error: an unset compose/systemd variable must
   // not quietly turn a protection (client certificates, a key file, the audit log) off.
-  for (const name of ["RELAY_TLS_CERT", "RELAY_TLS_KEY", "RELAY_TLS_CA", "RELAY_ADMIN_KEY_FILE", "RELAY_AUDITOR_KEY_FILE", "RELAY_AUDIT_LOG"]) {
+  for (const name of ["RELAY_TLS_CERT", "RELAY_TLS_KEY", "RELAY_TLS_CA", "RELAY_ADMIN_KEY_FILE", "RELAY_AUDITOR_KEY_FILE", "RELAY_AUDIT_KEY_FILE", "RELAY_AUDIT_LOG"]) {
     if (name in e && !String(e[name]).trim()) {
       throw new RelayConfigError(`${name} is set but empty. Give it a value, or remove it to leave the feature off.`);
     }
@@ -180,6 +181,9 @@ export function loadConfig(env = process.env, argv = []) {
   }
   const auditorKey = readKey("RELAY_AUDITOR_KEY", "auditor");
   if (auditorKey && auditorKey === adminKey) throw new RelayConfigError("RELAY_AUDITOR_KEY must be different from RELAY_ADMIN_KEY");
+  // HMAC key of the audit log's hash chain: what makes the log tamper-evident (relay-audit.js)
+  const auditKey = readKey("RELAY_AUDIT_KEY", "audit log");
+  if (auditKey && (auditKey === adminKey || auditKey === auditorKey)) throw new RelayConfigError("RELAY_AUDIT_KEY must be different from RELAY_ADMIN_KEY and RELAY_AUDITOR_KEY");
 
   const retentionRaw = (e.RELAY_MIN_RETENTION_DAYS ?? "").trim();
   const minRetentionDays = retentionRaw === "" ? 0 : Number(retentionRaw);
@@ -214,6 +218,7 @@ export function loadConfig(env = process.env, argv = []) {
   const auditLog = e.RELAY_AUDIT_LOG?.trim() ? expandHome(e.RELAY_AUDIT_LOG.trim()) : null;
   const auditRequired = parseSwitch("RELAY_AUDIT_REQUIRED", e.RELAY_AUDIT_REQUIRED);
   if (auditRequired && !auditLog) throw new RelayConfigError("RELAY_AUDIT_REQUIRED needs RELAY_AUDIT_LOG (there is nothing to require otherwise)");
+  if (auditKey && !auditLog) throw new RelayConfigError("RELAY_AUDIT_KEY needs RELAY_AUDIT_LOG (there is no log to sign otherwise)");
 
   const D = DEFAULT_LIMITS;
   const limits = {
@@ -240,6 +245,7 @@ export function loadConfig(env = process.env, argv = []) {
   } catch {
     throw new RelayConfigError(`RELAY_DLP must be one of ${DLP_MODES.join(", ")}, got "${String(e.RELAY_DLP).trim().toLowerCase().slice(0, 40)}"`);
   }
+  if (auditLog && !auditKey) warnings.push(`RELAY_AUDIT_LOG has no RELAY_AUDIT_KEY (or RELAY_AUDIT_KEY_FILE): ${UNKEYED_WARNING}. Set a key to make it tamper-evident.`);
   if (e.AGENT_BRIDGE_DLP?.trim()) warnings.push(`AGENT_BRIDGE_DLP is set in the relay's environment and is ignored: the relay's DLP mode is RELAY_DLP (now ${dlp}).`);
   if (dlp === "warn" || dlp === "off") {
     warnings.push(`RELAY_DLP=${dlp}: the relay ${dlp === "off" ? "scans nothing" : "lets messages with secrets or card numbers through (the sender is only told)"}. The default is block.`);
@@ -248,6 +254,7 @@ export function loadConfig(env = process.env, argv = []) {
   return {
     adminKey,
     auditorKey,
+    auditKey,
     dlp,
     warnings,
     minRetentionDays,
@@ -272,6 +279,7 @@ export function describePosture(config) {
     `legal hold: ${config.legalHold ? "ON" : "off"}`,
     `minimum retention: ${config.minRetentionDays} day(s)`,
     `audit: ${audit}`,
+    ...(config.auditLog ? [`audit chain: ${config.auditKey ? "keyed (HMAC)" : "UNKEYED, integrity only, not tamper-evident"}`] : []),
     `auditor key: ${config.auditorKey ? "set" : "off"}`,
     `DLP: ${config.dlp === "warn" || config.dlp === "off" ? config.dlp.toUpperCase() : config.dlp}`,
     `connections: ${config.limits?.maxConnections ?? DEFAULT_LIMITS.maxConnections} total, ${config.limits?.maxConnectionsPerIp ?? DEFAULT_LIMITS.maxConnectionsPerIp} per address`,
@@ -485,7 +493,7 @@ class AuthFailAudit {
 }
 
 export async function startRelay(config) {
-  const audit = new AuditLog(config.auditLog, config.auditBodies, { required: !!config.auditRequired });
+  const audit = new AuditLog(config.auditLog, config.auditBodies, { required: !!config.auditRequired, key: config.auditKey });
   const lim = { ...DEFAULT_LIMITS, ...config.limits };
   const authFails = new AuthFailAudit(audit, lim);
   // The outcome line of an admin change that has already happened. If it can't be written (RELAY_AUDIT_REQUIRED),

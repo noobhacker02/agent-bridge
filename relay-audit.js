@@ -1,9 +1,15 @@
-// Tamper-evident audit log for relay.js: JSON Lines where every line carries
-//   prev  SHA-256 (hex) of the previous line's exact text (64 zeros for the first line)
-//   hash  SHA-256 (hex) of this line's JSON without the `hash` field (so `prev` is covered)
+// Audit log for relay.js: JSON Lines where every line carries
+//   prev  hash (hex) of the previous line's exact text (64 zeros for the first line)
+//   hash  hash (hex) of this line's JSON without the `hash` field (so `prev` is covered)
+// KEYED (RELAY_AUDIT_KEY): the hashes are HMAC-SHA256 under a secret key and each line says "alg":"hmac-sha256".
+//   Someone who can edit the file but does not have the key cannot recompute the chain, so edits, deletions and
+//   reordering are detected: this is the tamper-evident mode.
+// UNKEYED (no key; lines have no `alg`): plain SHA-256. That only catches accidental damage: anyone who can edit the
+//   file can recompute every hash, so it is "integrity only, not tamper-evident". Old logs are verified this way, with a warning.
 // Editing, deleting or reordering a line breaks the chain at the first affected line.
 // Cutting lines off the END of the file is only detectable against a hash recorded elsewhere:
-// `verify-audit` prints the final hash for that purpose.
+// `verify-audit` prints the final hash for that purpose, and `--head <hash>` checks a pinned one.
+// A keyed log never goes back to unkeyed: an unkeyed line after a keyed one is a failure (a downgrade).
 //
 // A torn write (disk full, crash) leaves a partial line. The writer never appends to it: it ends the
 // partial line with a newline and records a `chain.repair` entry whose `prev` is the hash of the junk
@@ -11,15 +17,19 @@
 // verifier accepts exactly that junk (and nothing else) as long as the repair entry follows it.
 
 import { closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, writeSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 export const GENESIS = "0".repeat(64);
+export const KEYED_ALG = "hmac-sha256";
+export const UNKEYED_WARNING = "unkeyed audit log: integrity only, NOT tamper-evident (anyone who can edit the file can recompute the hashes)";
 const sha256hex = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+// SHA-256 of s, or HMAC-SHA256 under `key` when there is one.
+const digest = (key, s) => (key ? createHmac("sha256", key).update(s, "utf8").digest("hex") : sha256hex(s));
 
 // The text that `hash` covers: the entry with `hash` removed, key order as written.
-const hashOf = (entry) => {
+const hashOf = (entry, key = null) => {
   const { hash: _drop, ...rest } = entry;
-  return sha256hex(JSON.stringify(rest));
+  return digest(key, JSON.stringify(rest));
 };
 
 // A line that looks like one of our entries (as opposed to junk left by a torn write).
@@ -52,7 +62,9 @@ const writeAll = (fd, text) => {
 
 export class AuditLog {
   // options.required: a write that fails throws AuditError instead of only being logged
-  constructor(path, withBodies = false, { required = false } = {}) {
+  // options.key: HMAC key (keyed, tamper-evident chain); without it the chain is plain SHA-256 (see the top of this file)
+  constructor(path, withBodies = false, { required = false, key = null } = {}) {
+    this.key = key || null;
     this.withBodies = withBodies;
     this.required = required;
     this.path = path || null;
@@ -93,19 +105,31 @@ export class AuditLog {
     if (terminated) lines.pop();
     let i = lines.length - 1;
     while (i >= 0 && !looksLikeEntry(lines[i])) i--;
-    const after = i >= 0 ? sha256hex(lines[i]) : GENESIS;
+    if (i >= 0) this.#checkKey(parseEntry(lines[i]));
+    const after = i >= 0 ? this.#h(lines[i]) : GENESIS;
     if (i === lines.length - 1) {
       this.last = after;
       return;
     }
     // junk after the last good line
-    this.torn = { after, junkHash: sha256hex(lines[lines.length - 1]), unterminated: !terminated };
+    this.torn = { after, junkHash: this.#h(lines[lines.length - 1]), unterminated: !terminated };
     this.last = after;
   }
 
+  #h(s) {
+    return digest(this.key, s);
+  }
+
+  // Continuing a keyed log needs the same key (a restart without it would otherwise quietly downgrade the log).
+  #checkKey(last) {
+    if (last?.alg !== KEYED_ALG) return;
+    if (!this.key) throw new Error(`${this.path} is a keyed audit log (HMAC): set RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE to the key it was written with`);
+    if (last.hash !== hashOf(last, this.key)) throw new Error(`RELAY_AUDIT_KEY does not match the key ${this.path} was written with (or its last line was edited)`);
+  }
+
   #line(entry, prev) {
-    const body = { ts: new Date().toISOString(), ...entry, prev };
-    return JSON.stringify({ ...body, hash: hashOf(body) });
+    const body = { ts: new Date().toISOString(), ...entry, ...(this.key ? { alg: KEYED_ALG } : {}), prev };
+    return JSON.stringify({ ...body, hash: hashOf(body, this.key) });
   }
 
   // End the junk line and record the repair entry (two separate writes, so a failure can only ever leave one partial line).
@@ -119,7 +143,7 @@ export class AuditLog {
     const rep = this.#line({ action: "chain.repair", reason: "torn or partial line sealed", after: t.after }, t.junkHash);
     this.writer(this.fd, rep + "\n");
     this.size += Buffer.byteLength(rep) + 1;
-    this.last = sha256hex(rep);
+    this.last = this.#h(rep);
     this.torn = null;
   }
 
@@ -134,7 +158,7 @@ export class AuditLog {
     const after = this.torn ? this.torn.after : this.last;
     const terminated = partial.endsWith("\n");
     const lastLine = partial.replace(/\n$/, "").split("\n").pop();
-    this.torn = { after, junkHash: sha256hex(lastLine), unterminated: !terminated };
+    this.torn = { after, junkHash: this.#h(lastLine), unterminated: !terminated };
   }
 
   #failed(e, strict) {
@@ -154,7 +178,7 @@ export class AuditLog {
       const line = this.#line(entry, this.last);
       this.writer(this.fd, line + "\n");
       this.size += Buffer.byteLength(line) + 1;
-      this.last = sha256hex(line);
+      this.last = this.#h(line);
       this.failed = false;
       return true;
     } catch (e) {
@@ -191,14 +215,22 @@ export class AuditLog {
   }
 }
 
-// Returns { ok: true, lines, last, repairs } or { ok: false, line, reason }.
-export function verifyAuditLog(path) {
+// Returns { ok: true, lines, last, repairs, keyed, unkeyed, warnings } or { ok: false, line, reason }.
+// options.key: the HMAC key (needed for a keyed log). options.head: a hash you recorded earlier (what `last` was then):
+// it must still be in the chain, else lines were cut off the end or the log was replaced. options.requireKeyed: fail
+// on any unkeyed line (use it once a log is known to be keyed from its first line).
+export function verifyAuditLog(path, { key = null, head = null, requireKeyed = false } = {}) {
   const text = readFileSync(path, "utf8");
   const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
-  let prev = GENESIS; // hash of the last good line
-  let junk = null; // a run of lines that are not entries: { start, reason, after, lastHash }
+  const H = (keyed, s) => (keyed ? digest(key, s) : sha256hex(s));
+  const prevOf = (keyed, s) => (s == null ? GENESIS : H(keyed, s));
+  let prevText = null; // the last good line
+  let junk = null; // a run of lines that are not entries: { start, reason, afterText, lastText }
   let repairs = 0;
+  let keyedLines = 0;
+  let unkeyedLines = 0;
+  const seen = new Map(); // chain hash of a line -> line number (only when a head is pinned)
   const brokenJunk = (j, atEnd) => ({
     ok: false,
     line: j.start,
@@ -214,24 +246,43 @@ export function verifyAuditLog(path) {
     }
     if (entry === undefined || entry === null || typeof entry !== "object" || Array.isArray(entry)) {
       const reason = entry === undefined ? "not valid JSON" : "not a JSON object";
-      if (junk) junk.lastHash = sha256hex(lines[i]);
-      else junk = { start: n, reason, after: prev, lastHash: sha256hex(lines[i]) };
+      if (junk) junk.lastText = lines[i];
+      else junk = { start: n, reason, afterText: prevText, lastText: lines[i] };
       continue;
     }
+    if (entry.alg !== undefined && entry.alg !== KEYED_ALG) return { ok: false, line: n, reason: `unknown audit hash algorithm "${entry.alg}"` };
+    const keyed = entry.alg === KEYED_ALG;
+    if (keyed && !key) return { ok: false, line: n, reason: "this log is keyed (HMAC): give the audit key (RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE)" };
+    if (!keyed && keyedLines) return { ok: false, line: n, reason: "unkeyed line after a keyed one (the log was rewritten without the key)" };
+    if (!keyed && requireKeyed) return { ok: false, line: n, reason: "unkeyed line, but a keyed log is required" };
+    if (keyed) keyedLines++;
+    else unkeyedLines++;
+    const edited = { ok: false, line: n, reason: "line content does not match its hash (edited)" };
     if (junk) {
       // junk is only acceptable when the very next entry is the repair entry that covers it
-      const covers = entry.action === "chain.repair" && entry.prev === junk.lastHash && entry.after === junk.after;
+      const covers = entry.action === "chain.repair" && entry.prev === prevOf(keyed, junk.lastText) && entry.after === prevOf(keyed, junk.afterText);
       if (!covers) return brokenJunk(junk, false);
-      if (entry.hash !== hashOf(entry)) return { ok: false, line: n, reason: "line content does not match its hash (edited)" };
+      if (entry.hash !== hashOf(entry, keyed ? key : null)) return edited;
       repairs++;
       junk = null;
-      prev = sha256hex(lines[i]);
-      continue;
+    } else {
+      if (entry.prev !== prevOf(keyed, prevText)) return { ok: false, line: n, reason: "previous-line hash does not match (a line was removed, added or reordered before this one)" };
+      if (entry.hash !== hashOf(entry, keyed ? key : null)) return edited;
     }
-    if (entry.prev !== prev) return { ok: false, line: n, reason: "previous-line hash does not match (a line was removed, added or reordered before this one)" };
-    if (entry.hash !== hashOf(entry)) return { ok: false, line: n, reason: "line content does not match its hash (edited)" };
-    prev = sha256hex(lines[i]);
+    prevText = lines[i];
+    if (head) seen.set(H(keyed, prevText), n);
   }
   if (junk) return brokenJunk(junk, true);
-  return { ok: true, lines: lines.length, last: prev, repairs };
+  // Told the key, a log with no keyed line at all is not accepted: a log rewritten as plain SHA-256 would pass otherwise.
+  // (An old unkeyed prefix is fine once keyed lines follow it: the first keyed line's `prev` covers it.)
+  if (key && lines.length && !keyedLines) {
+    return { ok: false, line: 1, reason: "a key was given but no line is keyed: the log was never keyed, or was rewritten without the key (verify without the key to accept an old unkeyed log)" };
+  }
+  const last = prevText == null ? GENESIS : H(keyedLines > 0, prevText);
+  if (head && !seen.has(head)) {
+    return { ok: false, line: lines.length, reason: "the pinned head hash is not in the log (lines were cut off the end, or the log was replaced)" };
+  }
+  const warnings = [];
+  if (unkeyedLines) warnings.push(keyedLines ? `${unkeyedLines} line(s) at the start were written without a key and are not tamper-evident` : UNKEYED_WARNING);
+  return { ok: true, lines: lines.length, last, repairs, keyed: keyedLines, unkeyed: unkeyedLines, headLine: head ? seen.get(head) : undefined, warnings };
 }

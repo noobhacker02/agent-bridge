@@ -21,6 +21,7 @@ npm run relay                                          # listens on 127.0.0.1:87
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | off | PEM files: serve HTTPS |
 | `RELAY_TLS_CA` | off | require client certificates signed by this CA (mutual TLS); needs the two above |
 | `RELAY_AUDIT_LOG` | off | append-only, hash-chained JSON Lines (see below) |
+| `RELAY_AUDIT_KEY` or `_FILE` | off | HMAC key (>= 32 chars, different from the admin and auditor keys) for the audit chain. **Without it the log is "integrity only, not tamper-evident"**: anyone who can edit the file can recompute plain SHA-256 hashes. Startup prints a warning and the posture line says `UNKEYED`. Needs `RELAY_AUDIT_LOG` |
 | `RELAY_AUDIT_BODIES` | `0` | `1`: also write message bodies into the audit log. Switches accept `1/true/yes/on` and `0/false/no/off` (any case); anything else refuses to start |
 | `RELAY_AUDIT_REQUIRED` | `0` | `1`: fail closed. A request whose audit line can't be written is refused (HTTP 503) and has no effect; needs `RELAY_AUDIT_LOG` |
 | `RELAY_MIN_RETENTION_DAYS` | `0` | purge / delete-agent refuse to remove messages younger than this |
@@ -29,7 +30,7 @@ npm run relay                                          # listens on 127.0.0.1:87
 | `RELAY_DLP` | `block` | the relay's own server-side check of every message: `block`, `redact`, `warn` or `off`. Validated at startup (a typo refuses to start); `warn` and `off` print a warning. The relay does **not** read `AGENT_BRIDGE_DLP` (that is the clients' setting; if it is set in the relay's environment the relay says it is ignored), so a stray shell variable can't weaken the server |
 
 The same settings exist as flags: `--host --port --db --admin-key-file --tls-cert --tls-key --tls-ca --audit-log --audit-bodies
---auditor-key-file --min-retention-days --legal-hold`. Request bodies are limited to 256 KB (HTTP 413). `GET /healthz` needs no key
+--auditor-key-file --audit-key-file --min-retention-days --legal-hold`. Request bodies are limited to 256 KB (HTTP 413). `GET /healthz` needs no key
 and answers `{"status":"ok"}` and nothing else (HTTP 503 `{"status":"audit log failing"}` while the audit log can't be written).
 
 Settings that are present but empty (`RELAY_TLS_CA=`, `RELAY_TLS_CERT=`, `RELAY_TLS_KEY=`, `RELAY_ADMIN_KEY_FILE=`, `RELAY_AUDITOR_KEY_FILE=`, `RELAY_AUDIT_LOG=`),
@@ -112,14 +113,25 @@ whether they worked, failed or were refused (`outcome`). Reads are recorded with
 Failed authentications are rate-limited per source (see above), so unauthenticated traffic can't grow the log without bound.
 Export timestamps (`--from`, `--to`) need an explicit zone (`2026-01-01T00:00:00Z`, `...+01:00`) or are a UTC date (`2026-01-01`); a date-time without a zone is refused.
 
-Each line also has `prev` (SHA-256 of the previous line's text) and `hash` (SHA-256 of the line without `hash`):
+Each line also has `prev` (hash of the previous line's text) and `hash` (hash of the line without `hash`). With `RELAY_AUDIT_KEY` these are
+HMAC-SHA256 under your key and every line says `"alg":"hmac-sha256"`, so someone who can edit the file but doesn't have the key can't
+make an edited log verify again. Keep the key off the relay's audit-log disk if you can (an attacker who reads it can forge the log) and give
+it to the auditor. Without a key the hashes are plain SHA-256 (the format of older logs): that catches accidents, not tampering.
+`verify-audit` still accepts such a log, with a warning. Key rules: a keyed log can only be continued with the same key (the relay refuses to
+start without it, so a restart can't downgrade the log); an unkeyed line after a keyed one fails verification; to rotate the key, start a
+new log file. Turning a key on for an existing unkeyed log works: the old lines are covered by the first keyed line's `prev`.
 
 ```bash
-node cli.js verify-audit /var/log/agent-bridge/audit.jsonl     # OK (N line(s); last hash ...)  or  BROKEN at line N
+RELAY_AUDIT_KEY_FILE=audit.key node cli.js verify-audit /var/log/agent-bridge/audit.jsonl     # OK (N line(s); keyed; last hash ...)  or  BROKEN at line N
+node cli.js verify-audit audit.jsonl --head <hash>    # auditor: the hash you recorded earlier must still be in the log
+node cli.js verify-audit audit.jsonl --require-keyed  # fail on any unkeyed line
 ```
 
+With a key given, a log in which no line is keyed fails (it was never keyed, or was rewritten without the key).
+
 An edited, deleted or reordered line breaks the chain at the first affected line. Lines cut off the *end* are only detectable against
-a "last hash" you recorded elsewhere, so store it somewhere else periodically (WORM storage, a ticket, a syslog line). Run one relay
+a "last hash" you recorded elsewhere, so store it somewhere else periodically (WORM storage, a ticket, a syslog line) and check it with `--head`
+(it passes while that hash is still in the log, so the log may have grown since). Run one relay
 process per audit file.
 
 If a write is cut short (disk full, crash), the next start (or the next write) ends the partial line and records a `chain.repair` entry

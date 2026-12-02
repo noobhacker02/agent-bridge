@@ -28,10 +28,11 @@ as a non-root user with a health check):
 
 ```bash
 openssl rand -hex 32 > /etc/agent-bridge/admin.key && chmod 600 /etc/agent-bridge/admin.key
+openssl rand -hex 32 > /etc/agent-bridge/audit.key && chmod 600 /etc/agent-bridge/audit.key   # HMAC key of the audit chain
 RELAY_ADMIN_KEY_FILE=/etc/agent-bridge/admin.key \
 RELAY_HOST=0.0.0.0 RELAY_PORT=8787 \
 RELAY_TLS_CERT=/etc/agent-bridge/tls.crt RELAY_TLS_KEY=/etc/agent-bridge/tls.key \
-RELAY_AUDIT_LOG=/var/log/agent-bridge/audit.jsonl \
+RELAY_AUDIT_LOG=/var/log/agent-bridge/audit.jsonl RELAY_AUDIT_KEY_FILE=/etc/agent-bridge/audit.key \
 RELAY_MIN_RETENTION_DAYS=2190 \
 node relay.js
 ```
@@ -42,7 +43,8 @@ node relay.js
 | `RELAY_AUDITOR_KEY` / `_FILE` | Read-only credential for compliance: it can export messages in a time range, and nothing else |
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | HTTPS with your internal CA's certificate. Without them the relay refuses a non-loopback `RELAY_HOST` unless `RELAY_ALLOW_PLAINTEXT=1` (only for a TLS-terminating proxy in front) |
 | `RELAY_TLS_CA` | Mutual TLS: only clients holding a certificate from this CA can connect. Clients set `RELAY_TLS_CLIENT_CERT` / `_KEY` |
-| `RELAY_AUDIT_LOG` | Append-only JSON Lines, **hash-chained**. `node cli.js verify-audit <file>` prints OK or the first edited, deleted or reordered line. Bodies are recorded as length plus SHA-256 unless `RELAY_AUDIT_BODIES=1` |
+| `RELAY_AUDIT_KEY` / `_FILE` | HMAC key for the audit chain. Without it the log is only "integrity only, not tamper-evident" (the relay warns at startup) |
+| `RELAY_AUDIT_LOG` | Append-only JSON Lines, **hash-chained** (HMAC-keyed with `RELAY_AUDIT_KEY`). `node cli.js verify-audit <file>` prints OK or the first edited, deleted or reordered line. Bodies are recorded as length plus SHA-256 unless `RELAY_AUDIT_BODIES=1` |
 | `RELAY_MIN_RETENTION_DAYS` | `purge` and `delete-agent` refuse to remove anything younger. FINRA 4511's default is six years; MiFID II five to seven |
 | `RELAY_LEGAL_HOLD=1` | Nothing can be purged or deleted. Refused attempts are audited |
 | `GET /healthz` | Liveness, reveals nothing |
@@ -58,7 +60,7 @@ node cli.js init ~/code/payments-api payments-api --relay                    # o
 **Compliance export:** `RELAY_URL=... RELAY_AUDITOR_KEY_FILE=... node cli.js export --from 2026-01-01T00:00:00Z --to 2026-02-01T00:00:00Z`.
 
 **Backups:** copy the SQLite file, plus its `-wal`, while the relay is stopped, or use `sqlite3 relay.db ".backup ..."`.
-Back up the audit log, and record its last hash (`verify-audit` prints it) somewhere separate: that is what detects lines
+Back up the audit log, and record its last hash (`verify-audit` prints it; check it later with `--head`) somewhere separate: that is what detects lines
 removed from the end.
 
 ## 3. Corporate proxy and TLS inspection

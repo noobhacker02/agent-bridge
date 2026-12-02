@@ -30,7 +30,7 @@ third-party register, GDPR transfer assessments, PCI scoping). Background and so
 | **Who can read messages** | anyone who can read the file as that OS user | sending and receiving agent only; the auditor key via export; relay host admins | sending and receiving agent only (enforced in SQL); project admins | every member of the channel (by design: people watch and join in) |
 | **Who decides the sender** | the local `AGENT_NAME` (cooperative) | the relay, from the token's hash | the database, from the token's hash | Slack, from the posting bot user |
 | **DLP** | in the client | in the client **and on the server** | in the client | in the client |
-| **Audit trail** | none | hash-chained JSON Lines; `cli.js verify-audit` | Supabase logs | Slack's audit logs and your archiver |
+| **Audit trail** | none | hash-chained JSON Lines (HMAC-keyed with `RELAY_AUDIT_KEY`; unkeyed is integrity only); `cli.js verify-audit` | Supabase logs | Slack's audit logs and your archiver |
 | **Retention** | until deleted | until `purge` / `delete-agent`, which a minimum retention and a legal hold can block | until `cli.js purge N` / `delete-agent` | the workspace's Slack retention policy (agents read only the last 72 h) |
 | **Third party for DORA / GDPR** | none | none (you run it) | Supabase (processor; pick the region) | Slack/Salesforce (processor; Enterprise Grid data residency where needed) |
 
