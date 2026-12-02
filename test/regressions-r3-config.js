@@ -15,6 +15,7 @@ import { relayLocalBackend } from "./backends.js";
 import { startForwardProxy } from "./forward-proxy.js";
 import { IS_WIN, SERVER, baseEnv, homeEnv, rmrf, runCli, runServerExpectExit, skip, summary, test } from "./harness.js";
 import { agentNameFromDir, resolveIdentityEnv } from "../store.js";
+import { nodeSupportsEnvProxy } from "../proxy.js";
 
 const px = await import("../proxy.js");
 
@@ -447,6 +448,8 @@ try {
     assert.ok(r.stderr.includes("RELAY_TLS_CA") && r.stderr.includes(join(HOME, "gone-ca.pem")), r.stderr);
   });
 
+  // fetch() only honours HTTPS_PROXY on Node 24+ and 22.21+; on older Node these cases cannot pass, so they are skipped there.
+  const envProxyTest = nodeSupportsEnvProxy() ? test : (name) => skip(name, `this Node (${process.versions.node}) has no NODE_USE_ENV_PROXY support (needs 22.21+ or 24+)`);
   if (!opensslOk) {
     skip("R3-11 TLS fetch through a proxy", "openssl is not installed");
   } else {
@@ -471,7 +474,7 @@ try {
         return { status: res.status, body: JSON.parse(await res.text()) };
       };
 
-      await test("R3-11 with HTTPS_PROXY and NODE_USE_ENV_PROXY=1 the TLS fetch goes through the proxy (CONNECT), end to end TLS to the relay", async () => {
+      await envProxyTest("R3-11 with HTTPS_PROXY and NODE_USE_ENV_PROXY=1 the TLS fetch goes through the proxy (CONNECT), end to end TLS to the relay", async () => {
         proxy.reset();
         const r = await get({ HTTPS_PROXY: proxy.url, NODE_USE_ENV_PROXY: "1" });
         assert.equal(r.status, 200);
@@ -479,7 +482,7 @@ try {
         assert.ok(proxy.hits.some((h) => h.kind === "connect" && h.host === "relay-px.test" && h.port === port), JSON.stringify(proxy.hits));
       });
 
-      await test("R3-11 lower-case https_proxy works too, and a client certificate is still presented through the tunnel", async () => {
+      await envProxyTest("R3-11 lower-case https_proxy works too, and a client certificate is still presented through the tunnel", async () => {
         proxy.reset();
         const r = await get({ https_proxy: proxy.url, NODE_USE_ENV_PROXY: "1" });
         assert.equal(r.status, 200);
@@ -492,7 +495,7 @@ try {
         assert.equal(proxy.count(), 0);
       });
 
-      await test("R3-11 NO_PROXY exempts the relay's host (so the proxy-only name fails to resolve), and an unrelated NO_PROXY entry does not", async () => {
+      await envProxyTest("R3-11 NO_PROXY exempts the relay's host (so the proxy-only name fails to resolve), and an unrelated NO_PROXY entry does not", async () => {
         proxy.reset();
         await assert.rejects(() => get({ HTTPS_PROXY: proxy.url, NODE_USE_ENV_PROXY: "1", NO_PROXY: "relay-px.test" }), NOTFOUND);
         assert.equal(proxy.count(), 0);
@@ -502,7 +505,7 @@ try {
         assert.ok(proxy.count() > 0);
       });
 
-      await test("R3-11 proxy credentials in the URL become Proxy-Authorization (Basic); a refusing proxy is an error, not a hang", async () => {
+      await envProxyTest("R3-11 proxy credentials in the URL become Proxy-Authorization (Basic); a refusing proxy is an error, not a hang", async () => {
         const seen = [];
         const tunnels = [];
         const auth = http.createServer((req, res) => res.writeHead(405).end());
