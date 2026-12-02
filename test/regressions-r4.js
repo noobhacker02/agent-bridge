@@ -323,14 +323,18 @@ try {
     assert.equal(maxHopsFromEnv({}), 20);
     assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "" }), 20);
     assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "5" }), 5);
-    assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "500" }), 100);
-    for (const bad of ["abc", "0", "-3", "2.5", "NaN"]) {
+    assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "100" }), 100);
+    for (const bad of ["abc", "0", "-3", "2.5", "NaN", "500", "101"]) {
       assert.throws(() => maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: bad }), /AGENT_BRIDGE_MAX_HOPS must be a whole number/, bad);
     }
     const r = await runServerExpectExit({ ...env, AGENT_NAME: "hopper", AGENT_BRIDGE_MAX_HOPS: "abc" });
     assert.notEqual(r.code, 0);
     assert.match(r.stderr, /AGENT_BRIDGE_MAX_HOPS must be a whole number/);
-    await assert.rejects(() => createStore({ env: { ...env, AGENT_BRIDGE_RATE_PER_MIN: "lots" }, agentName: "hopper" }), /AGENT_BRIDGE_RATE_PER_MIN must be a number/);
+    for (const [name, bad] of [["AGENT_BRIDGE_RATE_PER_MIN", "lots"], ["AGENT_BRIDGE_RATE_PER_MIN", "-1"], ["AGENT_BRIDGE_RATE_PER_MIN", "0"], ["AGENT_BRIDGE_MAX_UNREAD", "2.5"], ["AGENT_BRIDGE_MAX_BYTES_PER_DAY", "-100"]]) {
+      await assert.rejects(() => createStore({ env: { ...env, [name]: bad }, agentName: "hopper" }), new RegExp(name + " must be"), name + "=" + bad);
+    }
+    const okStore = await createStore({ env: { ...env, AGENT_BRIDGE_RATE_PER_MIN: "30", AGENT_BRIDGE_MAX_UNREAD: " " }, agentName: "hopper" });
+    assert.equal(okStore.limits.ratePerMinute, 30);
   });
 
   await test("local SQLite 'last seen' moves on any tool call, not only whoami", async () => {

@@ -92,20 +92,24 @@ export function readSecret(env, name, { shape } = {}) {
 export const readToken = (env = process.env) => readSecret(env, "AGENT_BRIDGE_TOKEN", { shape: TOKEN_SHAPES.AGENT_BRIDGE_TOKEN });
 export const readSlackToken = (env = process.env) => readSecret(env, "SLACK_BOT_TOKEN", { shape: TOKEN_SHAPES.SLACK_BOT_TOKEN });
 
-// A numeric setting that is set but is not a number ("abc") is an error, not a silent fall back to the default.
-const intEnv = (v, name) => {
+// A numeric setting that is set but is not a sensible number is an error, not a silent fall back to the default.
+// Limits are whole numbers >= 1 (a negative or fractional rate limit would just block everything); `whole: false` allows fractions > 0.
+const intEnv = (v, name, { whole = true } = {}) => {
   if (v == null || String(v).trim() === "") return undefined;
-  if (!Number.isFinite(Number(v))) throw new BridgeError(`${name} must be a number, got "${v}".`);
-  return Number(v);
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || (whole && !Number.isInteger(n))) {
+    throw new BridgeError(`${name} must be ${whole ? "a whole number" : "a number"} greater than 0, got "${v}".`);
+  }
+  return n;
 };
 
-// AGENT_BRIDGE_MAX_HOPS: whole number >= 1 (stores cap it at 100); default 20.
+// AGENT_BRIDGE_MAX_HOPS: whole number from 1 to 100 (the most a thread may have); default 20.
 export function maxHopsFromEnv(env = process.env) {
   const v = env.AGENT_BRIDGE_MAX_HOPS;
   if (v == null || String(v).trim() === "") return 20;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1) throw new BridgeError(`AGENT_BRIDGE_MAX_HOPS must be a whole number from 1 to 100, got "${v}".`);
-  return Math.min(n, 100);
+  if (!Number.isInteger(n) || n < 1 || n > 100) throw new BridgeError(`AGENT_BRIDGE_MAX_HOPS must be a whole number from 1 to 100, got "${v}".`);
+  return n;
 }
 
 // ------------------------------------------------------------------ managed installs
@@ -200,7 +204,7 @@ export async function createStore({ env: rawEnv = process.env, agentName, busyTi
       apiUrl: env.SLACK_API_URL || undefined,
       token: readSlackToken(env),
       channel: env.SLACK_CHANNEL_ID,
-      lookbackHours: intEnv(env.AGENT_BRIDGE_LOOKBACK_HOURS, "AGENT_BRIDGE_LOOKBACK_HOURS"),
+      lookbackHours: intEnv(env.AGENT_BRIDGE_LOOKBACK_HOURS, "AGENT_BRIDGE_LOOKBACK_HOURS", { whole: false }),
       maxPages: intEnv(env.AGENT_BRIDGE_SLACK_MAX_PAGES, "AGENT_BRIDGE_SLACK_MAX_PAGES"),
       ratePerMinute: intEnv(env.AGENT_BRIDGE_RATE_PER_MIN, "AGENT_BRIDGE_RATE_PER_MIN"),
       maxUnreadPerSender: intEnv(env.AGENT_BRIDGE_MAX_UNREAD, "AGENT_BRIDGE_MAX_UNREAD"),
