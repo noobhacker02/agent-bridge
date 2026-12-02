@@ -287,6 +287,10 @@ try {
       assert.ok(!(err instanceof NetworkError), `reported as a network error: ${err.message}`);
       assert.match(err.message, /redirect \(HTTP 308\).*SUPABASE_URL/);
       assert.equal(hits, 1, "a redirect was retried");
+      const r = new SupabaseStore({ url: `http://127.0.0.1:${srv.address().port}`, key: "k", token: "a".repeat(32), label: "relay" });
+      const rerr = await r.whoami().then(() => null, (e) => e);
+      assert.match(rerr?.message ?? "", /redirect \(HTTP 308\).*RELAY_URL/);
+      assert.doesNotMatch(rerr.message, /SUPABASE_URL/);
     } finally {
       srv.close();
     }

@@ -58,7 +58,9 @@ export class SupabaseStore {
         continue;
       }
       if (res.status >= 300 && res.status < 400) {
-        throw new BridgeError(`Supabase answered with a redirect (HTTP ${res.status}); refusing to follow it. Check SUPABASE_URL.`);
+        throw new BridgeError(
+          `${this.label === "relay" ? "The relay" : "Supabase"} answered with a redirect (HTTP ${res.status}); refusing to follow it. Check ${this.label === "relay" ? "RELAY_URL" : "SUPABASE_URL"}.`
+        );
       }
       if (res.status === 204) return null;
       const text = await res.text();
