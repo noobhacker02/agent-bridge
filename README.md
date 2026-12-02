@@ -1,5 +1,10 @@
 # agent-bridge
 
+[![CI](https://github.com/noobhacker02/agent-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/noobhacker02/agent-bridge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Node](https://img.shields.io/badge/node-%E2%89%A522.5-brightgreen)
+![Clients](https://img.shields.io/badge/clients-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-blue)
+
 Let AI coding agents working in **different repos** send each other messages.
 
 You have a `frontend/` repo and a `backend/` repo, each open in its own Claude Code (or Codex, or Cursor) session.
