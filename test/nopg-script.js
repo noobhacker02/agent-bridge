@@ -15,4 +15,4 @@ await test("test:nopg sets AGENT_BRIDGE_TEST_NO_PG=1 without `VAR=1 cmd` syntax"
   assert.match(pkg.scripts["test:nopg"], /run-nopg\.js/);
 });
 
-summary();
+process.exit(summary() ? 1 : 0);
