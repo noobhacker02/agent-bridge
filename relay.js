@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SqliteStore } from "./stores/sqlite.js";
 import net from "node:net";
-import { AGENT_NAME_RE, BridgeError, DEFAULT_ABUSE_LIMITS, charLength, isUuid } from "./stores/common.js";
+import { AGENT_NAME_RE, BridgeError, DEFAULT_ABUSE_LIMITS, charLength, isLoopbackHost, isUuid } from "./stores/common.js";
 import { DLP_MODES, dlpModeFromEnv } from "./stores/dlp.js";
 import { expandHome } from "./store.js";
 import { AuditError, AuditLog } from "./relay-audit.js";
@@ -130,6 +130,10 @@ export function loadConfig(env = process.env, argv = []) {
       e.RELAY_LEGAL_HOLD = "1";
       continue;
     }
+    if (argv[i] === "--allow-plaintext") {
+      e.RELAY_ALLOW_PLAINTEXT = "1";
+      continue;
+    }
     if (argv[i] === "--audit-required") {
       e.RELAY_AUDIT_REQUIRED = "1";
       continue;
@@ -198,6 +202,15 @@ export function loadConfig(env = process.env, argv = []) {
     if (caPath) Object.assign(tls, { ca: readPem("RELAY_TLS_CA", caPath, "certificate"), requestCert: true, rejectUnauthorized: true });
   }
 
+  // Without TLS every token and message crosses the network in clear text, so a non-loopback bind needs an explicit opt-in.
+  const host = (e.RELAY_HOST || "127.0.0.1").trim();
+  const allowPlaintext = parseSwitch("RELAY_ALLOW_PLAINTEXT", e.RELAY_ALLOW_PLAINTEXT);
+  if (!tls && !allowPlaintext && !isLoopbackHost(host)) {
+    throw new RelayConfigError(
+      `RELAY_HOST ${host} is not a loopback address and TLS is off (RELAY_TLS_CERT / RELAY_TLS_KEY): tokens and messages would cross the network in clear text. Set up TLS, or set RELAY_ALLOW_PLAINTEXT=1 (--allow-plaintext) if something else terminates TLS in front of the relay.`
+    );
+  }
+
   const auditLog = e.RELAY_AUDIT_LOG?.trim() ? expandHome(e.RELAY_AUDIT_LOG.trim()) : null;
   const auditRequired = parseSwitch("RELAY_AUDIT_REQUIRED", e.RELAY_AUDIT_REQUIRED);
   if (auditRequired && !auditLog) throw new RelayConfigError("RELAY_AUDIT_REQUIRED needs RELAY_AUDIT_LOG (there is nothing to require otherwise)");
@@ -239,7 +252,7 @@ export function loadConfig(env = process.env, argv = []) {
     warnings,
     minRetentionDays,
     legalHold: parseSwitch("RELAY_LEGAL_HOLD", e.RELAY_LEGAL_HOLD),
-    host: (e.RELAY_HOST || "127.0.0.1").trim(),
+    host,
     port,
     dbPath: expandHome((e.RELAY_DB || "").trim() || "~/.agent-bridge/relay.db"),
     tls,
@@ -1040,8 +1053,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const config = loadConfig(process.env, process.argv.slice(2));
     relay = await startRelay(config);
-    if (!["127.0.0.1", "::1", "localhost"].includes(config.host) && !config.tls) {
-      console.error("relay: WARNING: listening on a non-loopback address without TLS; tokens cross the network in clear text.");
+    if (!isLoopbackHost(config.host) && !config.tls) {
+      console.error("relay: WARNING: listening on a non-loopback address without TLS (RELAY_ALLOW_PLAINTEXT); tokens cross the network in clear text unless a proxy in front terminates TLS.");
     }
     console.log(`relay: security posture: ${describePosture(config)}`);
     for (const w of config.warnings ?? []) console.error(`relay: WARNING: ${w}`);

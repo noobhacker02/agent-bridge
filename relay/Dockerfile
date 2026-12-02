@@ -2,7 +2,9 @@
 #   docker build -f relay/Dockerfile -t agent-bridge-relay .
 # Run (the data volume holds the SQLite database; back it up by copying relay.db):
 #   docker run -d --name relay -p 8787:8787 -v relay-data:/data \
-#     -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" agent-bridge-relay
+#     -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" -e RELAY_ALLOW_PLAINTEXT=1 agent-bridge-relay
+# The image binds 0.0.0.0, which the relay refuses without TLS: set RELAY_TLS_CERT / RELAY_TLS_KEY, or
+# RELAY_ALLOW_PLAINTEXT=1 only when a reverse proxy in front terminates TLS.
 # The relay has no npm dependencies: it uses only Node's built-in modules.
 FROM node:22-alpine
 

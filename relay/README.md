@@ -16,7 +16,7 @@ npm run relay                                          # listens on 127.0.0.1:87
 | Variable | Default | |
 |---|---|---|
 | `RELAY_DB` | `~/.agent-bridge/relay.db` | SQLite file (created 0600, directory 0700) |
-| `RELAY_HOST` / `RELAY_PORT` | `127.0.0.1` / `8787` | bind address. A non-loopback address without TLS prints a warning |
+| `RELAY_HOST` / `RELAY_PORT` | `127.0.0.1` / `8787` | bind address. A non-loopback address without TLS is **refused at startup** unless `RELAY_ALLOW_PLAINTEXT=1` (`--allow-plaintext`) is set; do that only when a reverse proxy in front terminates TLS (a warning is still printed) |
 | `RELAY_ADMIN_KEY` or `RELAY_ADMIN_KEY_FILE` | required | the admin key (>= 32 chars). Only a file or env var, never a flag (it would show up in `ps`) |
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | off | PEM files: serve HTTPS |
 | `RELAY_TLS_CA` | off | require client certificates signed by this CA (mutual TLS); needs the two above |
@@ -56,7 +56,8 @@ Behind a reverse proxy (or any NAT) every client shares the proxy's address: the
 ```bash
 docker build -f relay/Dockerfile -t agent-bridge-relay .      # from the agent-bridge directory
 docker run -d --name relay -p 8787:8787 -v relay-data:/data \
-  -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" agent-bridge-relay
+  -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" \
+  -e RELAY_ALLOW_PLAINTEXT=1 agent-bridge-relay   # only behind a TLS-terminating proxy; otherwise set RELAY_TLS_CERT / RELAY_TLS_KEY
 ```
 
 The image runs as the non-root `node` user, keeps its data in `/data`, and has a `HEALTHCHECK` on `/healthz`.

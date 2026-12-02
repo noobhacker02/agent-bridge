@@ -291,6 +291,19 @@ try {
       srv.close();
     }
   });
+
+  await test("relay: a non-loopback bind without TLS is refused unless RELAY_ALLOW_PLAINTEXT / --allow-plaintext is given", async () => {
+    const { loadConfig } = await import("../relay.js");
+    const base = { RELAY_ADMIN_KEY: "k".repeat(40) };
+    for (const host of ["0.0.0.0", "::", "192.168.1.5", "relay.corp.example"]) {
+      assert.throws(() => loadConfig({ ...base, RELAY_HOST: host }, []), /RELAY_ALLOW_PLAINTEXT/, host);
+    }
+    assert.throws(() => loadConfig(base, ["--host", "0.0.0.0"]), /RELAY_ALLOW_PLAINTEXT/);
+    for (const host of ["127.0.0.1", "::1", "localhost", "127.5.5.5"]) assert.equal(loadConfig({ ...base, RELAY_HOST: host }, []).host, host);
+    assert.equal(loadConfig({ ...base, RELAY_HOST: "0.0.0.0", RELAY_ALLOW_PLAINTEXT: "1" }, []).host, "0.0.0.0");
+    assert.equal(loadConfig(base, ["--host", "0.0.0.0", "--allow-plaintext"]).host, "0.0.0.0");
+    assert.throws(() => loadConfig({ ...base, RELAY_HOST: "0.0.0.0", RELAY_ALLOW_PLAINTEXT: "maybe" }, []), /RELAY_ALLOW_PLAINTEXT/);
+  });
 } finally {
   rmrf(tmp);
 }

@@ -40,7 +40,7 @@ node relay.js
 |---|---|
 | `RELAY_ADMIN_KEY` / `_FILE` | Admin credential (32+ characters; the relay refuses a weaker one). Registers, rotates, revokes and deletes agents, and changes limits |
 | `RELAY_AUDITOR_KEY` / `_FILE` | Read-only credential for compliance: it can export messages in a time range, and nothing else |
-| `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | HTTPS with your internal CA's certificate |
+| `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | HTTPS with your internal CA's certificate. Without them the relay refuses a non-loopback `RELAY_HOST` unless `RELAY_ALLOW_PLAINTEXT=1` (only for a TLS-terminating proxy in front) |
 | `RELAY_TLS_CA` | Mutual TLS: only clients holding a certificate from this CA can connect. Clients set `RELAY_TLS_CLIENT_CERT` / `_KEY` |
 | `RELAY_AUDIT_LOG` | Append-only JSON Lines, **hash-chained**. `node cli.js verify-audit <file>` prints OK or the first edited, deleted or reordered line. Bodies are recorded as length plus SHA-256 unless `RELAY_AUDIT_BODIES=1` |
 | `RELAY_MIN_RETENTION_DAYS` | `purge` and `delete-agent` refuse to remove anything younger. FINRA 4511's default is six years; MiFID II five to seven |
