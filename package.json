@@ -2,12 +2,19 @@
   "name": "agent-bridge",
   "version": "0.1.0",
   "description": "Message bridge so AI agents in different projects can talk: local SQLite, Supabase, or a Slack channel",
+  "license": "MIT",
+  "author": "noobhacker02",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/noobhacker02/agent-bridge.git"
+  },
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "relay": "node relay.js",
     "test:relay": "node test/e2e.js relay-local && node test/security.js relay-local && node test/concurrency.js relay-local && node test/relay.js",
-    "test": "node test/e2e.js sqlite supabase-local slack-local relay-local && node test/security.js supabase-local relay-local && node test/slack.js && node test/concurrency.js sqlite supabase-local slack-local relay-local && node test/cli.js && node test/regressions-r1.js && node test/relay.js && node test/dlp.js && node test/proxy.js && node test/doctor.js && node test/regressions-r2-client.js && node test/managed.js && node test/regressions-r2-relay.js && node test/regressions-r3.js && node test/regressions-r3-dlp.js && node test/regressions-r3-relay.js && node test/regressions-r3-config.js && node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js && node test/regressions-r4.js",
+    "test": "node test/e2e.js sqlite supabase-local slack-local relay-local && node test/security.js supabase-local relay-local && node test/slack.js && node test/concurrency.js sqlite supabase-local slack-local relay-local && node test/cli.js && node test/regressions-r1.js && node test/relay.js && node test/dlp.js && node test/proxy.js && node test/doctor.js && node test/regressions-r2-client.js && node test/managed.js && node test/regressions-r2-relay.js && node test/regressions-r3.js && node test/regressions-r3-dlp.js && node test/regressions-r3-relay.js && node test/regressions-r3-config.js && node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js && node test/regressions-r4.js && node test/old-node.js && node test/trust-codex.js",
+    "test:old-node": "node test/old-node.js && node test/trust-codex.js",
     "test:sqlite": "node test/e2e.js sqlite && node test/concurrency.js sqlite",
     "test:e2e": "node test/e2e.js sqlite supabase-local slack-local",
     "test:security": "node test/security.js supabase-local",
@@ -20,7 +27,8 @@
     "test:hardening": "node test/dlp.js && node test/proxy.js && node test/doctor.js",
     "test:mutations": "node test/mutations.js",
     "test:live": "node test/e2e.js supabase-live && node test/security.js supabase-live && node test/concurrency.js supabase-live",
-    "test:slack": "node test/e2e.js slack-local && node test/slack.js && node test/concurrency.js slack-local"
+    "test:slack": "node test/e2e.js slack-local && node test/slack.js && node test/concurrency.js slack-local",
+    "test:nopg": "node test/e2e.js sqlite slack-local relay-local && node test/security.js relay-local && node test/slack.js && node test/concurrency.js sqlite slack-local relay-local && node test/cli.js && node test/regressions-r1.js && node test/relay.js && node test/dlp.js && node test/regressions-r2-client.js && node test/managed.js && node test/regressions-r2-relay.js && node test/regressions-r3.js && node test/regressions-r3-dlp.js && node test/regressions-r3-relay.js && node test/regressions-r3-config.js && node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js && node test/regressions-r4.js && node test/old-node.js && node test/trust-codex.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

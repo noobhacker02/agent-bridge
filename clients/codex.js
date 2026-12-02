@@ -1,7 +1,9 @@
 // OpenAI Codex CLI: .codex/config.toml ([mcp_servers.bridge]) and .codex/hooks.json (UserPromptSubmit hook).
 // What Codex does with these files, from its source and the real binary: docs/clients/codex.md.
 
-import { join } from "node:path";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   FileTx, SERVER_JS, SERVER_NAME, foreignHooks, foreignServers, hookText, isObject, peekHook, psq, readText, refuseSymlink, shq,
   warnForeign,
@@ -69,6 +71,22 @@ export const hookShell = (platform, hookForm) => (platform === "win32" ? (hookFo
 // forms the other clients write, so re-running init replaces it instead of stacking a second one.
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const ourCodexHook = (name) => new RegExp(`cli\\.js["']?\\s+["']?peek["']?\\s+["']?${escapeRe(name)}["']?(\\s|$)`);
+
+// The [projects.<path>] table that trusts a repo. Codex records trust for the git root, or for the folder itself
+// when there is no git root. A path with no single quote is written as a TOML literal key (no backslash escaping).
+export function trustSnippet(repoDir) {
+  let root = repoDir;
+  for (let d = repoDir; ; d = dirname(d)) {
+    if (existsSync(join(d, ".git"))) {
+      root = d;
+      break;
+    }
+    if (dirname(d) === d) break;
+  }
+  const key = root.includes("'") ? tomlString(root) : `'${root}'`;
+  return `[projects.${key}]
+trust_level = "trusted"`;
+}
 
 // ---------------------------------------------------------------------------------------------
 // writeConfig
@@ -162,7 +180,7 @@ export function mergeHooks(hooks, { name, handler }) {
   return hooks;
 }
 
-export function writeConfig({ repoDir, name, env, withHook, hookForm, summary = "", notes = [], log = console.log, platform = process.platform, tx }) {
+export function writeConfig({ repoDir, name, env, withHook, hookForm, summary = "", notes = [], log = console.log, platform = process.platform, tx, trust = false }) {
   const own = !tx;
   tx ??= new FileTx();
   const dir = join(repoDir, ".codex");
@@ -218,14 +236,36 @@ export function writeConfig({ repoDir, name, env, withHook, hookForm, summary = 
   }
   if (dropped.length) log(`note: removed ${dropped.join(", ")} from [mcp_servers.bridge]: Codex will ask you again before the bridge sends a message.`);
   warnForeign(log, foreign);
+  const snippet = trustSnippet(repoDir);
+  let trustNote;
+  if (trust) {
+    const userCfg = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
+    const header = snippet.split("\n")[0];
+    let cur = "";
+    try {
+      cur = readFileSync(userCfg, "utf8");
+    } catch {}
+    if (cur.split(/\r?\n/).some((l) => l.trim() === header)) {
+      trustNote = `  ${userCfg} already has ${header}.`;
+    } else {
+      appendFileSync(userCfg, (cur && !cur.endsWith("\n") ? "\n" : "") + "\n" + snippet + "\n");
+      trustNote = `  Trusted this project: added ${header} to ${userCfg}.`;
+    }
+  } else {
+    trustNote =
+      "  Codex IGNORES this .codex/ until the project is trusted (until then `codex mcp list` will not show bridge).\n" +
+      "  Trust it when Codex asks, or add this to ~/.codex/config.toml (or re-run init with --trust-codex):\n" +
+      snippet.replace(/^/gm, "      ") + "\n" +
+      "  Trusting also trusts everything else in the project's .codex/, so read it first.";
+  }
   log(
-    "next (Codex): start Codex in that repo. It loads .codex/ only for a trusted project; trusting the folder also trusts\n" +
-      "  everything else in its .codex/ (read it first), or add it under [projects] with trust_level = \"trusted\" in ~/.codex/config.toml." +
+    "next (Codex): start Codex in that repo.\n" + trustNote +
       (withHook
         ? "\n  At the 'Hooks need review' prompt (or /hooks), trust the agent-bridge hook (its command runs cli.js peek " + name + ");\n" +
           "  trust any other hook only if you know what it does. Until you trust it, the unread-mail hook does not run."
         : "") +
-      "\n  Approvals: send_message asks before each send unless you choose 'always allow'; the other bridge tools only read\n" +
+      "\n  Approvals: send_message asks before each send unless you choose 'always allow' (non-interactive `codex exec` fails\n" +
+      "  with \"approval policy is never\" until you allow it); the other bridge tools only read\n" +
       "  your mailbox (or mark your messages read) and run without asking.\n" +
       "tip: .codex/config.toml now holds absolute paths for this machine; add .codex/ to .gitignore if you don't want to commit it."
   );

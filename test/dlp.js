@@ -3,7 +3,7 @@
 // Fixtures are assembled from pieces at run time so this file holds no literal secret (a secret
 // scanner, or this very DLP, would flag it).
 import assert from "node:assert/strict";
-import { backendsFromArgs } from "./backends.js";
+import { NO_PG, backendsFromArgs } from "./backends.js";
 import { connectAgent, runServerExpectExit, summary, test, threadOf } from "./harness.js";
 
 const dlp = await import("../stores/dlp.js").catch(() => null);
@@ -325,7 +325,7 @@ await test("a server refuses to start with a mistyped AGENT_BRIDGE_DLP (no silen
 const CARD = dlp ? luhnNumber("51", 16) : "";
 const LEAKY = () => `deploy with ${SECRETS["aws-access-key"]} and pay with ${CARD}`;
 
-for (const make of await backendsFromArgs(process.argv.length > 2 ? undefined : ["sqlite", "supabase-local", "slack-local"])) {
+for (const make of await backendsFromArgs(process.argv.length > 2 ? undefined : (NO_PG ? ["sqlite", "slack-local"] : ["sqlite", "supabase-local", "slack-local"]))) {
   const b = await make();
   const N = b.nameOf;
   console.log(`\n=== dlp through ${b.name} ===`);
