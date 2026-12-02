@@ -127,6 +127,22 @@ try {
     assert.equal(JSON.parse(who.out).unread, 1);
   });
 
+  await test("send keeps the message verbatim: flag-looking words stay in the body, -- ends options", async () => {
+    const env = { ...localEnv, AGENT_NAME: "human" };
+    for (const [argv, body] of [
+      [["send", "beta", "see", "--hook", "now"], "see --hook now"],
+      [["send", "beta", "use", "--force", "here"], "use --force here"],
+      [["send", "beta", "--", "--hook", "now"], "--hook now"],
+      [["send", "--", "beta", "--force"], "--force"],
+      [["send", "beta", "a", "--", "b"], "a -- b"],
+    ]) {
+      const r = await runCli(argv, env);
+      assert.equal(r.code, 0, argv.join(" ") + ": " + r.err);
+      const log = await runCli(["log", "1"], env);
+      assert.ok(log.out.includes("human -> beta") && log.out.trimEnd().endsWith(body), `body was not kept: ${log.out}`);
+    }
+  });
+
   console.log("\n=== cli: portability (no Postgres needed) ===");
   await test("expandHome: only ~ and ~/x mean the home directory; ~name is a plain relative name", async () => {
     assert.equal(expandHome("~"), resolve(homedir()));

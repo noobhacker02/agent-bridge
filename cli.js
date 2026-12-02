@@ -36,6 +36,7 @@ Setup
 Watching (local: all traffic; Supabase: traffic of the agent whose token you use)
   whoami | agents | log [n] | tail
   send <to> <text...>             send as AGENT_NAME (local, default "human") or as the token's agent
+                                       (the text is taken verbatim, flag-looking words included; "--" ends options)
   peek [name] [--set K=V ...]     print an "unread mail" note if any (used by the hook; --set passes
                                   bridge settings without a shell, for exec-form hooks; proxy and CA
                                   settings (HTTPS_PROXY, NODE_EXTRA_CA_CERTS, ...) make peek re-run itself once
@@ -73,6 +74,21 @@ const argv = process.argv.slice(2).flatMap((a) => {
   const m = /^(--[a-z-]+)=(.*)$/s.exec(a);
   return m && VALUE_FLAGS.has(m[1]) ? [m[1], m[2]] : [a];
 });
+// "send <to> <text...>" takes the text verbatim (words that look like flags stay in the message). Only what comes
+// before <to> is parsed as options, and a "--" there (or straight after <to>) ends them.
+let sendBody = null;
+{
+  const ci = argv.findIndex((a, i) => !a.startsWith("--") && !(i > 0 && VALUE_FLAGS.has(argv[i - 1])));
+  if (ci >= 0 && argv[ci] === "send") {
+    let j = ci + 1;
+    while (j < argv.length && argv[j].startsWith("--") && argv[j] !== "--") j += VALUE_FLAGS.has(argv[j]) ? 2 : 1;
+    if (argv[j] === "--") argv.splice(j, 1);
+    if (j < argv.length) {
+      sendBody = argv.splice(j + 1);
+      if (sendBody[0] === "--") sendBody.shift();
+    }
+  }
+}
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
 const flagValue = (name) => {
   const i = argv.indexOf(name);
@@ -182,7 +198,8 @@ async function main() {
     }
 
     case "send": {
-      const [to, ...rest] = args;
+      const [to] = args;
+      const rest = sendBody || [];
       if (!to || !rest.length) throw new Error("usage: send <to> <text...>");
       const store = await createStore({ agentName: process.env.AGENT_NAME || "human" });
       await store.identify();
