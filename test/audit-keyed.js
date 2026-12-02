@@ -147,6 +147,12 @@ try {
     assert.equal(bad.code, 1);
     assert.match(bad.out, /BROKEN.*pinned head/);
     assert.equal((await runCli(["verify-audit", f], env)).code, 1); // keyed log, no key
+    // a pin that is asked for but missing or malformed is an error, never "no pin"
+    for (const args of [["--head"], ["--head="], ["--head", "--require-keyed"], ["--head", "nothex"], ["--head", last.slice(1)]]) {
+      const r = await runCli(["verify-audit", f, ...args], { ...env, RELAY_AUDIT_KEY: AKEY });
+      assert.equal(r.code, 1, `${args.join(" ")} was accepted: ${r.out}`);
+      assert.match(r.err, /--head needs/);
+    }
     forge(f, 1);
     assert.equal((await runCli(["verify-audit", f], { ...env, RELAY_AUDIT_KEY: AKEY })).code, 1);
     // --require-keyed also catches a log that was rewritten entirely without the key

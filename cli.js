@@ -72,26 +72,28 @@ SLACK_BOT_TOKEN or SLACK_BOT_TOKEN_FILE (Slack). See README.md.`;
 
 const VALUE_FLAGS = new Set(["--token-file", "--rate", "--max-unread", "--max-mb-day", "--set", "--hook-form", "--from", "--to", "--node", "--server", "--client", "--format", "--event", "--cursor-events", "--head"]);
 const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex", "--require-keyed"]);
-// --name=value is the same as --name value (R4-13): for a value flag, split it in two.
-const argv = process.argv.slice(2).flatMap((a) => {
-  const m = /^(--[a-z-]+)=(.*)$/s.exec(a);
-  return m && VALUE_FLAGS.has(m[1]) ? [m[1], m[2]] : [a];
-});
-// "send <to> <text...>" takes the text verbatim (words that look like flags stay in the message). Only what comes
-// before <to> is parsed as options, and a "--" there (or straight after <to>) ends them.
+// "send <to> <text...>" takes the text verbatim (words that look like flags, even "--rate=5", stay in the message). This is
+// cut from the raw arguments before any flag handling: only what comes before <to> is parsed as options, and a "--" there
+// (or straight after <to>, when more follows) ends them.
+const rawArgv = process.argv.slice(2);
 let sendBody = null;
 {
-  const ci = argv.findIndex((a, i) => !a.startsWith("--") && !(i > 0 && VALUE_FLAGS.has(argv[i - 1])));
-  if (ci >= 0 && argv[ci] === "send") {
+  const ci = rawArgv.findIndex((a, i) => !a.startsWith("--") && !(i > 0 && VALUE_FLAGS.has(rawArgv[i - 1])));
+  if (ci >= 0 && rawArgv[ci] === "send") {
     let j = ci + 1;
-    while (j < argv.length && argv[j].startsWith("--") && argv[j] !== "--") j += VALUE_FLAGS.has(argv[j]) ? 2 : 1;
-    if (argv[j] === "--") argv.splice(j, 1);
-    if (j < argv.length) {
-      sendBody = argv.splice(j + 1);
-      if (sendBody[0] === "--") sendBody.shift();
+    while (j < rawArgv.length && rawArgv[j].startsWith("--") && rawArgv[j] !== "--") j += VALUE_FLAGS.has(rawArgv[j]) ? 2 : 1;
+    if (rawArgv[j] === "--") rawArgv.splice(j, 1);
+    if (j < rawArgv.length) {
+      sendBody = rawArgv.splice(j + 1);
+      if (sendBody[0] === "--" && sendBody.length > 1) sendBody.shift();
     }
   }
 }
+// --name=value is the same as --name value (R4-13): for a value flag, split it in two.
+const argv = rawArgv.flatMap((a) => {
+  const m = /^(--[a-z-]+)=(.*)$/s.exec(a);
+  return m && VALUE_FLAGS.has(m[1]) ? [m[1], m[2]] : [a];
+});
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
 const flagValue = (name) => {
   const i = argv.indexOf(name);
@@ -511,7 +513,14 @@ async function main() {
       if (!file) throw new Error("usage: verify-audit <audit-log-file>");
       const { verifyAuditLog } = await import("./relay-audit.js");
       const key = readSecret(process.env, "RELAY_AUDIT_KEY");
-      const r = verifyAuditLog(expandHome(file), { key, head: flagValue("--head") || null, requireKeyed: flags.has("--require-keyed") });
+      // a pin that is asked for but missing must be an error, never "no pin"
+      let head = null;
+      if (flags.has("--head")) {
+        head = flagValue("--head");
+        if (!head || !/^[0-9a-f]{64}$/i.test(head)) throw new Error("--head needs the 64-character hex hash you recorded (the 'last hash' of an earlier verify-audit)");
+        head = head.toLowerCase();
+      }
+      const r = verifyAuditLog(expandHome(file), { key, head, requireKeyed: flags.has("--require-keyed") });
       if (!r.ok) {
         console.log(`BROKEN at line ${r.line}: ${r.reason}`);
         process.exit(1);

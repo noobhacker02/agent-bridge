@@ -135,6 +135,10 @@ try {
       [["send", "beta", "--", "--hook", "now"], "--hook now"],
       [["send", "--", "beta", "--force"], "--force"],
       [["send", "beta", "a", "--", "b"], "a -- b"],
+      [["send", "beta", "--rate=5"], "--rate=5"],
+      [["send", "beta", "keep", "--token-file=x", "--head="], "keep --token-file=x --head="],
+      [["send", "beta", "--"], "--"],
+      [["send", "--rate=5", "beta", "--hook=1"], "--hook=1"],
     ]) {
       const r = await runCli(argv, env);
       assert.equal(r.code, 0, argv.join(" ") + ": " + r.err);
