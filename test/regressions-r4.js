@@ -305,6 +305,19 @@ try {
     assert.throws(() => loadConfig({ ...base, RELAY_HOST: "0.0.0.0", RELAY_ALLOW_PLAINTEXT: "maybe" }, []), /RELAY_ALLOW_PLAINTEXT/);
   });
 
+  await test("relay plaintext policy: out-of-range 127.x is not loopback, blank host means the default, and startRelay checks the address actually bound", async () => {
+    const { loadConfig, startRelay } = await import("../relay.js");
+    const base = { RELAY_ADMIN_KEY: "k".repeat(40), RELAY_PORT: "0", RELAY_DB: join(tmp, "plain.db") };
+    assert.throws(() => loadConfig({ ...base, RELAY_HOST: "127.0.0.256" }, []), /RELAY_ALLOW_PLAINTEXT/);
+    assert.throws(() => loadConfig({ ...base, RELAY_HOST: "127.1.2.3.4" }, []), /RELAY_ALLOW_PLAINTEXT/);
+    assert.equal(loadConfig({ ...base, RELAY_HOST: "   " }, []).host, "127.0.0.1");
+    // a config built by hand skips loadConfig: the bound address is checked
+    const cfg = loadConfig(base, []);
+    await assert.rejects(() => startRelay({ ...cfg, host: "0.0.0.0" }), /not a loopback address/);
+    const ok = await startRelay({ ...cfg, host: "0.0.0.0", allowPlaintext: true });
+    await ok.close();
+  });
+
   await test("a non-numeric AGENT_BRIDGE_MAX_HOPS (or rate / unread limit) is refused at startup, not shown as 'hop 1/NaN'", async () => {
     const { maxHopsFromEnv, createStore } = await import("../store.js");
     assert.equal(maxHopsFromEnv({}), 20);

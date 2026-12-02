@@ -207,7 +207,7 @@ export function loadConfig(env = process.env, argv = []) {
   }
 
   // Without TLS every token and message crosses the network in clear text, so a non-loopback bind needs an explicit opt-in.
-  const host = (e.RELAY_HOST || "127.0.0.1").trim();
+  const host = (e.RELAY_HOST ?? "").trim() || "127.0.0.1";
   const allowPlaintext = parseSwitch("RELAY_ALLOW_PLAINTEXT", e.RELAY_ALLOW_PLAINTEXT);
   if (!tls && !allowPlaintext && !isLoopbackHost(host)) {
     throw new RelayConfigError(
@@ -263,6 +263,7 @@ export function loadConfig(env = process.env, argv = []) {
     port,
     dbPath: expandHome((e.RELAY_DB || "").trim() || "~/.agent-bridge/relay.db"),
     tls,
+    allowPlaintext,
     auditLog,
     auditBodies: parseSwitch("RELAY_AUDIT_BODIES", e.RELAY_AUDIT_BODIES),
     auditRequired,
@@ -1030,7 +1031,26 @@ export async function startRelay(config) {
     server.once("error", reject);
     server.listen(config.port, config.host, resolve);
   });
-  const { port } = server.address();
+  // The name was checked in loadConfig, but what counts is the address actually bound (a name resolves to whatever
+  // the machine says), and a config built by hand skips loadConfig.
+  const bound = server.address();
+  if (!config.tls && !config.allowPlaintext && !isLoopbackHost(bound.address)) {
+    await new Promise((r) => {
+      server.close(r);
+      server.closeAllConnections?.();
+    });
+    authFails.close();
+    audit.close();
+    try {
+      core.db.close();
+    } catch {
+      // already closed
+    }
+    throw new RelayConfigError(
+      `RELAY_HOST ${config.host} bound to ${bound.address}, which is not a loopback address, and TLS is off: refusing to serve plaintext. Set up TLS, or set RELAY_ALLOW_PLAINTEXT=1 if TLS is terminated in front of the relay.`
+    );
+  }
+  const { port } = bound;
   return {
     server,
     audit,

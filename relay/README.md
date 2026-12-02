@@ -56,10 +56,20 @@ Behind a reverse proxy (or any NAT) every client shares the proxy's address: the
 
 ```bash
 docker build -f relay/Dockerfile -t agent-bridge-relay .      # from the agent-bridge directory
-docker run -d --name relay -p 8787:8787 -v relay-data:/data \
+
+# With TLS (certificate and key mounted in; clients then use https://host:8787):
+docker run -d --name relay -p 8787:8787 -v relay-data:/data -v /etc/agent-bridge:/tls:ro \
   -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" \
-  -e RELAY_ALLOW_PLAINTEXT=1 agent-bridge-relay   # only behind a TLS-terminating proxy; otherwise set RELAY_TLS_CERT / RELAY_TLS_KEY
+  -e RELAY_TLS_CERT=/tls/relay.pem -e RELAY_TLS_KEY=/tls/relay.key agent-bridge-relay
+
+# Behind a TLS-terminating reverse proxy on the same host: publish on loopback only, so nothing but the proxy can reach it
+docker run -d --name relay -p 127.0.0.1:8787:8787 -v relay-data:/data \
+  -e RELAY_ADMIN_KEY="$(openssl rand -hex 32)" -e RELAY_ALLOW_PLAINTEXT=1 agent-bridge-relay
 ```
+
+**Warning:** the image listens on `0.0.0.0` inside the container, which the relay refuses without TLS. `RELAY_ALLOW_PLAINTEXT=1`
+turns that check off: tokens and messages are then sent in clear text to whoever can reach the published port. Use it only when TLS is
+terminated in front of the relay and the port is not published on a public interface (as above); never with a bare `-p 8787:8787` on a shared network.
 
 The image runs as the non-root `node` user, keeps its data in `/data`, and has a `HEALTHCHECK` on `/healthz`.
 With mutual TLS the health probe has no client certificate: run with `--no-healthcheck` and probe from outside.

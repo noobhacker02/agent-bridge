@@ -47,7 +47,9 @@ export const charLength = (s) => {
 // point (server, CLI, admin commands, doctor) gets it.
 export const isLoopbackHost = (h) => {
   const host = String(h).replace(/^\[|\]$/g, "").toLowerCase();
-  return host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+  if (host === "localhost" || host === "::1") return true;
+  const v4 = /^(?:::ffff:)?(127)\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return !!v4 && v4.slice(2).every((o) => Number(o) <= 255);
 };
 
 export function assertSecureUrl(url, what, { allowInsecure = process.env.AGENT_BRIDGE_ALLOW_INSECURE_HTTP === "1" } = {}) {
