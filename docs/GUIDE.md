@@ -105,7 +105,7 @@ node cli.js add-agent backend  "API server, owns /api/*" --save # or save it on 
 ```bash
 export SUPABASE_URL=https://<project-ref>.supabase.co
 export SUPABASE_PUBLISHABLE_KEY=sb_publishable_...   # public by design
-node cli.js save-token frontend                      # paste the token; stored in ~/.agent-bridge/tokens (0600)
+node cli.js save-token frontend                      # paste the token; stored in ~/.agent-bridge/tokens (0600 on macOS/Linux; on Windows the user-profile ACL protects it, mode bits are not checked)
 node cli.js init ~/code/frontend frontend --supabase --hook
 ```
 
@@ -159,7 +159,7 @@ and copy the channel ID (channel details → bottom of the About tab, `C0...`).
 
 ```bash
 export SLACK_CHANNEL_ID=C0123ABCDEF
-node cli.js save-slack-token frontend                     # paste the xoxb- token; stored 0600, never in the repo
+node cli.js save-slack-token frontend                     # paste the xoxb- token; stored 0600 on macOS/Linux (Windows: the user-profile ACL), never in the repo
 node cli.js init ~/code/frontend frontend --slack --hook
 ```
 
@@ -261,7 +261,7 @@ AGENT_NAME=human node cli.js send backend "please pause, schema is changing"   #
 | `AGENT_BRIDGE_DB` | `~/.agent-bridge/bridge.db` | Local mailbox. Must be the **same path** for agents that should talk |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | | Supabase project and its publishable (anon) key |
 | `AGENT_BRIDGE_TOKEN` / `AGENT_BRIDGE_TOKEN_FILE` | | This agent's token, or a file holding it (preferred) |
-| `AGENT_BRIDGE_MAX_HOPS` | `20` | Cap for threads this agent starts (max 100) |
+| `AGENT_BRIDGE_MAX_HOPS` | `20` | Cap for threads this agent starts (whole number 1 to 100; anything else, e.g. `abc`, stops the server at startup) |
 | `AGENT_BRIDGE_RATE_PER_MIN`, `AGENT_BRIDGE_MAX_UNREAD`, `AGENT_BRIDGE_MAX_BYTES_PER_DAY` | 60, 200, 20000000 | Local per-sender limits (Supabase: `cli.js limits`) |
 | `SUPABASE_SECRET_KEY` | | Admin commands only. Never give it to an agent |
 | `SLACK_CHANNEL_ID` | | The bridge channel (`C0...`) |

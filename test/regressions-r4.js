@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IS_WIN, connectAgent, homeEnv, rmrf, runCli, skip, summary, test } from "./harness.js";
+import { IS_WIN, connectAgent, homeEnv, rmrf, runCli, runServerExpectExit, skip, summary, test } from "./harness.js";
 import { sqliteBackend } from "./backends.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-bridge-r4-"));
@@ -303,6 +303,45 @@ try {
     assert.equal(loadConfig({ ...base, RELAY_HOST: "0.0.0.0", RELAY_ALLOW_PLAINTEXT: "1" }, []).host, "0.0.0.0");
     assert.equal(loadConfig(base, ["--host", "0.0.0.0", "--allow-plaintext"]).host, "0.0.0.0");
     assert.throws(() => loadConfig({ ...base, RELAY_HOST: "0.0.0.0", RELAY_ALLOW_PLAINTEXT: "maybe" }, []), /RELAY_ALLOW_PLAINTEXT/);
+  });
+
+  await test("a non-numeric AGENT_BRIDGE_MAX_HOPS (or rate / unread limit) is refused at startup, not shown as 'hop 1/NaN'", async () => {
+    const { maxHopsFromEnv, createStore } = await import("../store.js");
+    assert.equal(maxHopsFromEnv({}), 20);
+    assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "" }), 20);
+    assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "5" }), 5);
+    assert.equal(maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: "500" }), 100);
+    for (const bad of ["abc", "0", "-3", "2.5", "NaN"]) {
+      assert.throws(() => maxHopsFromEnv({ AGENT_BRIDGE_MAX_HOPS: bad }), /AGENT_BRIDGE_MAX_HOPS must be a whole number/, bad);
+    }
+    const r = await runServerExpectExit({ ...env, AGENT_NAME: "hopper", AGENT_BRIDGE_MAX_HOPS: "abc" });
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /AGENT_BRIDGE_MAX_HOPS must be a whole number/);
+    await assert.rejects(() => createStore({ env: { ...env, AGENT_BRIDGE_RATE_PER_MIN: "lots" }, agentName: "hopper" }), /AGENT_BRIDGE_RATE_PER_MIN must be a number/);
+  });
+
+  await test("local SQLite 'last seen' moves on any tool call, not only whoami", async () => {
+    const { createStore } = await import("../store.js");
+    const mk = (agentName) => createStore({ env: { ...env, AGENT_BRIDGE_DB: join(tmp, "seen.db") }, agentName });
+    const a = await mk("seen-a");
+    const b = await mk("seen-b");
+    await a.whoami();
+    await b.whoami();
+    const seen = async () => (await b.listAgents()).find((x) => x.name === "seen-a").last_seen;
+    const wait = () => new Promise((r) => setTimeout(r, 15));
+    let last = await seen();
+    for (const [label, call] of [
+      ["send", () => a.send({ to: "seen-b", body: "hi" })],
+      ["inbox", () => a.inbox({})],
+      ["recent", () => a.recent({})],
+      ["unmark", () => a.unmark([1])],
+    ]) {
+      await wait();
+      await call();
+      const now = await seen();
+      assert.ok(now > last, `${label} did not update last_seen (${last} -> ${now})`);
+      last = now;
+    }
   });
 } finally {
   rmrf(tmp);

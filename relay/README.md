@@ -15,7 +15,7 @@ npm run relay                                          # listens on 127.0.0.1:87
 
 | Variable | Default | |
 |---|---|---|
-| `RELAY_DB` | `~/.agent-bridge/relay.db` | SQLite file (created 0600, directory 0700) |
+| `RELAY_DB` | `~/.agent-bridge/relay.db` | SQLite file (created 0600, directory 0700 on POSIX; on Windows the user-profile ACL applies) |
 | `RELAY_HOST` / `RELAY_PORT` | `127.0.0.1` / `8787` | bind address. A non-loopback address without TLS is **refused at startup** unless `RELAY_ALLOW_PLAINTEXT=1` (`--allow-plaintext`) is set; do that only when a reverse proxy in front terminates TLS (a warning is still printed) |
 | `RELAY_ADMIN_KEY` or `RELAY_ADMIN_KEY_FILE` | required | the admin key (>= 32 chars). Only a file or env var, never a flag (it would show up in `ps`) |
 | `RELAY_TLS_CERT`, `RELAY_TLS_KEY` | off | PEM files: serve HTTPS |

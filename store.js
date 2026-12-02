@@ -92,7 +92,21 @@ export function readSecret(env, name, { shape } = {}) {
 export const readToken = (env = process.env) => readSecret(env, "AGENT_BRIDGE_TOKEN", { shape: TOKEN_SHAPES.AGENT_BRIDGE_TOKEN });
 export const readSlackToken = (env = process.env) => readSecret(env, "SLACK_BOT_TOKEN", { shape: TOKEN_SHAPES.SLACK_BOT_TOKEN });
 
-const intEnv = (v) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
+// A numeric setting that is set but is not a number ("abc") is an error, not a silent fall back to the default.
+const intEnv = (v, name) => {
+  if (v == null || String(v).trim() === "") return undefined;
+  if (!Number.isFinite(Number(v))) throw new BridgeError(`${name} must be a number, got "${v}".`);
+  return Number(v);
+};
+
+// AGENT_BRIDGE_MAX_HOPS: whole number >= 1 (stores cap it at 100); default 20.
+export function maxHopsFromEnv(env = process.env) {
+  const v = env.AGENT_BRIDGE_MAX_HOPS;
+  if (v == null || String(v).trim() === "") return 20;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new BridgeError(`AGENT_BRIDGE_MAX_HOPS must be a whole number from 1 to 100, got "${v}".`);
+  return Math.min(n, 100);
+}
 
 // ------------------------------------------------------------------ managed installs
 // One machine-wide managed-mcp.json entry can serve every project: with AGENT_BRIDGE_NAME_FROM=project
@@ -186,10 +200,10 @@ export async function createStore({ env: rawEnv = process.env, agentName, busyTi
       apiUrl: env.SLACK_API_URL || undefined,
       token: readSlackToken(env),
       channel: env.SLACK_CHANNEL_ID,
-      lookbackHours: intEnv(env.AGENT_BRIDGE_LOOKBACK_HOURS),
-      maxPages: intEnv(env.AGENT_BRIDGE_SLACK_MAX_PAGES),
-      ratePerMinute: intEnv(env.AGENT_BRIDGE_RATE_PER_MIN),
-      maxUnreadPerSender: intEnv(env.AGENT_BRIDGE_MAX_UNREAD),
+      lookbackHours: intEnv(env.AGENT_BRIDGE_LOOKBACK_HOURS, "AGENT_BRIDGE_LOOKBACK_HOURS"),
+      maxPages: intEnv(env.AGENT_BRIDGE_SLACK_MAX_PAGES, "AGENT_BRIDGE_SLACK_MAX_PAGES"),
+      ratePerMinute: intEnv(env.AGENT_BRIDGE_RATE_PER_MIN, "AGENT_BRIDGE_RATE_PER_MIN"),
+      maxUnreadPerSender: intEnv(env.AGENT_BRIDGE_MAX_UNREAD, "AGENT_BRIDGE_MAX_UNREAD"),
     });
   }
   const name = (agentName || "").trim();
@@ -197,9 +211,9 @@ export async function createStore({ env: rawEnv = process.env, agentName, busyTi
   const { SqliteStore } = await import("./stores/sqlite.js");
   const limits = Object.fromEntries(
     Object.entries({
-      ratePerMinute: intEnv(env.AGENT_BRIDGE_RATE_PER_MIN),
-      maxUnreadPerSender: intEnv(env.AGENT_BRIDGE_MAX_UNREAD),
-      maxBytesPerDay: intEnv(env.AGENT_BRIDGE_MAX_BYTES_PER_DAY),
+      ratePerMinute: intEnv(env.AGENT_BRIDGE_RATE_PER_MIN, "AGENT_BRIDGE_RATE_PER_MIN"),
+      maxUnreadPerSender: intEnv(env.AGENT_BRIDGE_MAX_UNREAD, "AGENT_BRIDGE_MAX_UNREAD"),
+      maxBytesPerDay: intEnv(env.AGENT_BRIDGE_MAX_BYTES_PER_DAY, "AGENT_BRIDGE_MAX_BYTES_PER_DAY"),
     }).filter(([, v]) => v !== undefined)
   );
   return new SqliteStore({ agentName: name, dbPath: resolveDbPath(env.AGENT_BRIDGE_DB), busyTimeoutMs, limits });

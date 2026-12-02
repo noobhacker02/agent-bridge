@@ -162,6 +162,16 @@ export class SqliteStore {
       .run(this.agent, description, projectDir, this.now());
   }
 
+  // "last seen" moves on any tool call, not only whoami. Best effort: a busy database must not fail the call itself.
+  // Only an agent that has registered (heartbeat/whoami) has a row to update.
+  touchLastSeen() {
+    try {
+      this.db.prepare(`UPDATE agents SET last_seen = ? WHERE name = ?`).run(this.now(), this.agent);
+    } catch {
+      // ignore
+    }
+  }
+
   async whoami() {
     await this.heartbeat();
     const a = this.db.prepare(`SELECT * FROM agents WHERE name = ?`).get(this.agent);
@@ -176,6 +186,7 @@ export class SqliteStore {
   }
 
   async listAgents() {
+    this.touchLastSeen();
     return this.db
       .prepare(`SELECT name, description, project_dir, last_seen FROM agents ORDER BY name`)
       .all()
@@ -208,6 +219,7 @@ export class SqliteStore {
   }
 
   async send({ to, body, type = "request", subject = null, threadId = null, maxHops = 20 }) {
+    this.touchLastSeen();
     const checked = validateOutgoing({ from: this.agent, to, body, type, subject, threadId }, this.dlpMode ? { dlpMode: this.dlpMode } : {});
     ({ body, subject } = checked); // DLP may have redacted them
     const row = this.tx(() => {
@@ -252,6 +264,7 @@ export class SqliteStore {
   async inbox({ limit = 20, markRead = true, threadId = null, fromAgent = null } = {}) {
     if (threadId != null && !isUuid(threadId)) throw new BridgeError(`Unknown thread_id ${threadId}.`);
     if (fromAgent != null) validateAgentName(fromAgent);
+    this.touchLastSeen();
     const lim = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const select = () =>
       this.db
@@ -281,6 +294,7 @@ export class SqliteStore {
   // Puts claimed messages back as unread when they couldn't be delivered (R1-05).
   async unmark(ids) {
     if (!ids?.length) return 0;
+    this.touchLastSeen();
     const stmt = this.db.prepare(`UPDATE messages SET read_at = NULL WHERE id = ? AND to_agent = ? AND read_at IS NOT NULL`);
     return this.tx(() => ids.reduce((n, id) => n + Number(stmt.run(id, this.agent).changes), 0));
   }
@@ -297,6 +311,7 @@ export class SqliteStore {
 
   async thread(threadId) {
     if (!isUuid(threadId)) throw new BridgeError(`Unknown thread_id ${threadId}.`);
+    this.touchLastSeen();
     const rows = this.db.prepare(`SELECT * FROM messages WHERE thread_id = ? ORDER BY id`).all(threadId);
     if (!rows.some((r) => r.from_agent === this.agent || r.to_agent === this.agent)) {
       throw new BridgeError(`Unknown thread_id ${threadId}.`);
@@ -307,6 +322,7 @@ export class SqliteStore {
   // Messages this agent sent or received. afterId > 0: newer than that id, ascending.
   async recent({ limit = 20, afterId = 0 } = {}) {
     const lim = Math.min(Math.max(Number(limit) || 20, 1), 200);
+    this.touchLastSeen();
     const rows =
       afterId > 0
         ? this.db

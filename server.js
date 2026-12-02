@@ -7,21 +7,21 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { backendFromEnv, createStore, isUuid, MESSAGE_TYPES, NetworkError, resolveIdentityEnv } from "./store.js";
+import { backendFromEnv, createStore, isUuid, maxHopsFromEnv, MESSAGE_TYPES, NetworkError, resolveIdentityEnv } from "./store.js";
 import { dlpModeFromEnv, dlpNotice } from "./stores/dlp.js";
 import { LINE_BREAK_RUN, LINE_BREAK_SPLIT } from "./stores/common.js";
 import { proxyStatus, proxyWarning } from "./proxy.js";
 
-const MAX_HOPS = Number(process.env.AGENT_BRIDGE_MAX_HOPS || 20);
 // Descriptions and project paths are free text other agents see (list_agents). Capped here and on display (R4-09).
 const MAX_DESCRIPTION = 500;
 const MAX_PROJECT_DIR = 300;
 const clipText = (v, n) => (typeof v === "string" && v.length > n ? v.slice(0, n).toWellFormed() + "…" : v);
 const DESCRIPTION = clipText(process.env.AGENT_DESCRIPTION || null, MAX_DESCRIPTION);
 
-let store, AGENT_NAME, DLP_MODE;
+let store, AGENT_NAME, DLP_MODE, MAX_HOPS;
 const PROXY = proxyStatus();
 try {
+  MAX_HOPS = maxHopsFromEnv(); // "abc" must not become "hop 1/NaN"
   DLP_MODE = dlpModeFromEnv(); // a typo in AGENT_BRIDGE_DLP must not silently disable the protection
   // Only network backends need the proxy; a local SQLite mailbox makes no requests.
   const warning = backendFromEnv() === "sqlite" ? null : proxyWarning(PROXY);

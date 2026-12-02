@@ -82,7 +82,7 @@ own docs suggest for those).
 
 ## 4. DLP: secrets and card data stay out of messages
 
-Every outgoing message, on every backend, is checked before it leaves (`AGENT_BRIDGE_DLP`, default `block`). The check
+Every outgoing message, on every backend, is checked in the client before it leaves (`AGENT_BRIDGE_DLP`, default `block`). Only the relay also checks on the server (`RELAY_DLP`); with Supabase or Slack the check is client-side only, so a modified client or a raw API call skips it. The check
 finds:
 - private keys (also JSON-escaped or cut short);
 - cloud and SaaS tokens (AWS, GitHub, GitLab, Slack, Stripe, Google, Azure, Anthropic, OpenAI, npm, SendGrid, Twilio);
