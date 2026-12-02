@@ -14,7 +14,7 @@ import { CLIENTS, FileTx, PEEK_ENV_KEYS, PEEK_PROCESS_KEYS, PEEK_REEXEC_GUARD, i
 import * as claudeClient from "./clients/claude.js";
 import * as cursorClient from "./clients/cursor.js";
 import * as codexClient from "./clients/codex.js";
-import { sqliteNodeOptions } from "./sqlite-flag.js";
+import { SQLITE_FLAG, sqliteNodeOptions } from "./sqlite-flag.js";
 import { installSkill } from "./clients/skill.js";
 
 const CLIENT_MODULES = { claude: claudeClient, cursor: cursorClient, codex: codexClient };
@@ -23,10 +23,11 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const HELP = `agent-bridge CLI
 
 Setup
-  init <repo> <name> ["desc"] [--client claude|cursor|codex|all] [--hook] [--no-skill]
+  init <repo> <name> ["desc"] [--client claude|cursor|codex|all] [--hook] [--no-skill] [--trust-codex]
        [--supabase | --relay | --slack] [--token-file <path>]
                                   wire a repo to the bridge for each client (default claude): its MCP
                                   config, the agent-bridge skill, and with --hook the unread-mail hook
+       --trust-codex              also trust the repo in ~/.codex/config.toml (Codex ignores .codex/ otherwise)
        --hook-form shell|exec     "shell": one POSIX shell command (default on macOS/Linux);
                                   "exec": command + args, no shell (default on Windows)
   managed-config [--node P] [--server P]
@@ -66,7 +67,7 @@ AGENT_BRIDGE_TOKEN or AGENT_BRIDGE_TOKEN_FILE (Supabase, relay), RELAY_URL (rela
 SLACK_BOT_TOKEN or SLACK_BOT_TOKEN_FILE (Slack). See README.md.`;
 
 const VALUE_FLAGS = new Set(["--token-file", "--rate", "--max-unread", "--max-mb-day", "--set", "--hook-form", "--from", "--to", "--node", "--server", "--client", "--format", "--event", "--cursor-events"]);
-const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check"]);
+const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex"]);
 // --name=value is the same as --name value (R4-13): for a value flag, split it in two.
 const argv = process.argv.slice(2).flatMap((a) => {
   const m = /^(--[a-z-]+)=(.*)$/s.exec(a);
@@ -420,7 +421,7 @@ async function main() {
       const out = [];
       const log = (l) => out.push(l);
       for (const c of clients) {
-        CLIENT_MODULES[c].writeConfig({ repoDir, name, env: { ...env }, withHook: flags.has("--hook"), hookForm, summary, notes, cursorEvents, tx, log });
+        CLIENT_MODULES[c].writeConfig({ repoDir, name, env: { ...env }, withHook: flags.has("--hook"), trust: flags.has("--trust-codex"), hookForm, summary, notes, cursorEvents, tx, log });
         // The skill: plain instructions (when to message, how, safety rules), no paths or secrets, safe to commit.
         if (!flags.has("--no-skill")) {
           const r = installSkill(repoDir, c, tx);
@@ -573,6 +574,8 @@ async function main() {
       const env = { AGENT_BRIDGE_NAME_FROM: "project" };
       if (backend === "sqlite") {
         env.AGENT_BRIDGE_DB = process.env.AGENT_BRIDGE_DB || "~/.agent-bridge/bridge.db";
+        const flag = sqliteNodeOptions(); // Node 22.5-22.12 has node:sqlite only behind a flag
+        if (flag) env.NODE_OPTIONS = flag;
       } else if (backend === "supabase") {
         const key = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
         if (!process.env.SUPABASE_URL || !key) throw new Error("managed-config for Supabase needs SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.");
@@ -637,7 +640,7 @@ async function main() {
         // --client picks which file to read; default: the first of .mcp.json, .cursor/mcp.json, .codex/config.toml.
         const r = await envFromRepo(args[0], process.env, { client: flagValue("--client") });
         env = r.env;
-        execArgv = []; // the coding tool starts the server, not this process
+        execArgv = r.sqliteFlag ? [SQLITE_FLAG] : []; // the coding tool starts the server, not this process
         where = r.path;
         fromRepo = true;
         if (r.ignored.length) console.log(`note: ignored settings in ${r.path} that aren't bridge settings: ${r.ignored.join(", ")}`);

@@ -142,7 +142,10 @@ try {
     const hook = readJson(join(r, ".claude", "settings.local.json")).hooks.UserPromptSubmit.at(-1).hooks[0];
     assert.equal(hook.command, process.execPath);
     assert.ok(Array.isArray(hook.args));
-    assert.deepEqual(hook.args.slice(1, 3), ["peek", "alpha"]);
+    // on Node 22.5-22.12 init also puts --experimental-sqlite in front of cli.js
+    const at = hook.args.indexOf("peek");
+    assert.ok(at === 1 || (at === 2 && hook.args[0] === "--experimental-sqlite"), JSON.stringify(hook.args));
+    assert.deepEqual(hook.args.slice(at, at + 2), ["peek", "alpha"]);
     assert.ok(hook.args.includes(`AGENT_BRIDGE_DB=${localEnv.AGENT_BRIDGE_DB}`), "the mailbox path isn't in the hook's own args");
     assert.ok(!hook.args.some((a) => /AGENT_DESCRIPTION/.test(a)));
     assert.equal((await runHook(r)).trim(), "");

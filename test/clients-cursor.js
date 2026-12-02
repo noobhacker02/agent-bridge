@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { slackLocalBackend } from "./backends.js";
 import { CLI, IS_WIN, baseEnv, cleanEnv, rmrf, runCli, skip, summary, test } from "./harness.js";
 import * as cursor from "../clients/cursor.js";
+import { sqliteNodeOptions } from "../sqlite-flag.js";
 import { agentNameFromDir, resolveIdentityEnv } from "../store.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-bridge-cursor-"));
@@ -102,7 +103,7 @@ try {
     assert.equal(cfg.mcpServers.bridge.command, process.execPath);
     assert.equal(cfg.mcpServers.bridge.args.length, 1);
     assert.match(cfg.mcpServers.bridge.args[0], /server\.js$/);
-    assert.deepEqual(cfg.mcpServers.bridge.env, { AGENT_NAME: "alpha", AGENT_BRIDGE_DB: DB, AGENT_DESCRIPTION: "React app" });
+    assert.deepEqual(cfg.mcpServers.bridge.env, { AGENT_NAME: "alpha", AGENT_BRIDGE_DB: DB, ...(sqliteNodeOptions() ? { NODE_OPTIONS: sqliteNodeOptions() } : {}), AGENT_DESCRIPTION: "React app" });
     assert.ok(!existsSync(hooksPath(r)), "no hook without --hook");
     assert.ok(!existsSync(join(r, ".mcp.json")) && !existsSync(join(r, ".claude")), "Claude files written for --client cursor");
     // the same entry Claude gets
@@ -323,7 +324,7 @@ try {
   await test("hookCommand quotes for the shell Cursor uses: POSIX single quotes, PowerShell on Windows (exec form: no env prefix)", async () => {
     const env = { AGENT_NAME: "alpha", AGENT_BRIDGE_DB: "C:\\Users\\O'Brien\\bridge.db", AGENT_DESCRIPTION: "x" };
     const ps = cursor.hookCommand({ form: "exec", name: "alpha", env, event: "stop", platform: "win32", nodePath: "C:\\Program Files\\nodejs\\node.exe" });
-    assert.match(ps, /^'C:\\Program Files\\nodejs\\node\.exe' (?:'[^']*cli\.js'|\S*cli\.js) peek alpha --format cursor --event stop /);
+    assert.match(ps, /^'C:\\Program Files\\nodejs\\node\.exe' (?:--experimental-sqlite )?(?:'[^']*cli\.js'|\S*cli\.js) peek alpha --format cursor --event stop /);
     assert.ok(ps.includes(`'AGENT_BRIDGE_DB=C:\\Users\\O''Brien\\bridge.db'`), ps);
     assert.ok(!ps.includes("AGENT_DESCRIPTION"));
     const px = cursor.hookCommand({ form: "exec", name: "alpha", env, event: "stop", platform: "linux", nodePath: "/usr/bin/node" });

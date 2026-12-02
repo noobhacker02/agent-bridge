@@ -19,6 +19,9 @@ import * as codex from "../clients/codex.js";
 import * as claude from "../clients/claude.js";
 import * as toml from "../clients/toml-edit.js";
 import { SERVER_JS } from "../clients/common.js";
+import { needsSqliteFlag, sqliteNodeOptions } from "../sqlite-flag.js";
+// on an old Node, init also writes NODE_OPTIONS=--experimental-sqlite into the server env
+const OLD_NODE_ENV = needsSqliteFlag() ? ["NODE_OPTIONS"] : [];
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-bridge-codex-"));
 const HOME = join(tmp, "home");
@@ -374,7 +377,7 @@ notifications = true
       assert.deepEqual(Object.keys(c).sort(), ["mcp_servers", "tui"], `#${i}: top-level keys: ${Object.keys(c)}`);
       assert.deepEqual(Object.keys(c.mcp_servers), ["bridge"], `#${i}: servers: ${Object.keys(c.mcp_servers)}`);
       assert.deepEqual(Object.keys(c.mcp_servers.bridge).sort(), ["args", "command", "cwd", "env", "tool_timeout_sec"], `#${i}`);
-      assert.deepEqual(Object.keys(c.mcp_servers.bridge.env).sort(), ["AGENT_BRIDGE_DB", "AGENT_DESCRIPTION", "AGENT_NAME"], `#${i}`);
+      assert.deepEqual(Object.keys(c.mcp_servers.bridge.env).sort(), ["AGENT_BRIDGE_DB", "AGENT_DESCRIPTION", "AGENT_NAME", ...OLD_NODE_ENV].sort(), `#${i}`);
       assert.equal(c.mcp_servers.bridge.env.AGENT_DESCRIPTION, desc, `#${i}: description changed`);
       assert.equal(c.mcp_servers.bridge.cwd, r, `#${i}: cwd was overridden`);
       assert.equal(c.tui.x, 1);
@@ -798,7 +801,7 @@ notifications = true
 
   await test("AGENT_BRIDGE_NAME_FROM=project names the agent after the project folder when the server is started as Codex starts it", async () => {
     const r = repo("my-service");
-    codex.writeConfig({ repoDir: r, name: "ignored", env: { AGENT_BRIDGE_NAME_FROM: "project", AGENT_BRIDGE_DB: localEnv.AGENT_BRIDGE_DB }, withHook: false, log: () => {} });
+    codex.writeConfig({ repoDir: r, name: "ignored", env: { AGENT_BRIDGE_NAME_FROM: "project", AGENT_BRIDGE_DB: localEnv.AGENT_BRIDGE_DB, NODE_OPTIONS: sqliteNodeOptions() }, withHook: false, log: () => {} });
     const s = await connectLikeCodex(r);
     assert.match(await s.call("whoami"), /"agent": "my-service"/);
     await s.close();

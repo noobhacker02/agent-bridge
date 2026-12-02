@@ -13,8 +13,8 @@ import { dirname, join, resolve, sep } from "node:path";
 import { isSecretSupabaseKey, readText } from "./clients/common.js";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import {
 import { SQLITE_FLAG, hasSqliteFlag, needsSqliteFlag } from "./sqlite-flag.js";
+import {
   BACKENDS,
   AGENT_NAME_RE,
   BridgeError,
@@ -732,9 +732,12 @@ export async function envFromRepo(repoDir, base = process.env, { client } = {}) 
   }
   const taken = {};
   const ignored = [];
+  // NODE_OPTIONS from a repo is never applied to anything; it is only read to see whether it is exactly the
+  // sqlite flag that init writes on an old Node, so the Node check can tell the setup is fine.
+  const sqliteFlag = typeof srvEnv?.NODE_OPTIONS === "string" && srvEnv.NODE_OPTIONS.trim() === SQLITE_FLAG;
   for (const [k, v] of Object.entries(srvEnv || {})) {
     if (REPO_ENV_KEYS.has(k) && typeof v === "string") taken[k] = v;
-    else ignored.push(k);
+    else if (!(k === "NODE_OPTIONS" && sqliteFlag)) ignored.push(k);
   }
-  return { env: { ...base, ...taken }, path: p, ignored, client: found };
+  return { env: { ...base, ...taken }, path: p, ignored, client: found, sqliteFlag };
 }
