@@ -188,7 +188,7 @@ server uses, and since peek is silent on errors the "you have mail" notice just 
 **Repro.**
 ```
 cd .../scratchpad/adversary/hookt   # contains an empty repo/ ; HOME pointed at a temp dir
-AGENT_BRIDGE_DB="$PWD/db\$(touch $PWD/PWNED)/bridge.db" node /home/user/a/agent-bridge/cli.js init repo frontend --hook
+AGENT_BRIDGE_DB="$PWD/db\$(touch $PWD/PWNED)/bridge.db" node /path/to/agent-bridge/cli.js init repo frontend --hook
 sh -c "<command from repo/.claude/settings.local.json>"
 ls -la PWNED   ->  -rw-r--r-- 1 root root 0 Nov 19 17:20 PWNED
 ```
@@ -212,7 +212,7 @@ recent message bodies even after checkpoints are pending).
 
 **Repro.**
 ```
-HOME=$PWD/permt AGENT_NAME=alice node /home/user/a/agent-bridge/cli.js send bob "hello secret"
+HOME=$PWD/permt AGENT_NAME=alice node /path/to/agent-bridge/cli.js send bob "hello secret"
 ls -la permt/.agent-bridge/
 drwxr-xr-x .  /  -rw-r--r-- bridge.db  /  -rw-r--r-- bridge.db-shm  /  -rw-r--r-- bridge.db-wal
 ```

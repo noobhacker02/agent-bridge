@@ -1,4 +1,4 @@
-const AB = "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge";
+const AB = "/path/to/agent-bridge";
 const { parse, scan, replaceTable, canon } = await import(AB + "/clients/toml-edit.js");
 for (const n of [25000, 50000, 100000, 200000]) {
   const text = "[mcp_servers.bridge]\ncommand='x'\n" + Array.from({ length: n }, (_, i) => `k${i} = ${i}\n`).join("");

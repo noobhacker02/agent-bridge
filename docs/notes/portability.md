@@ -70,7 +70,7 @@ would ignore `args` and run bare `node` on Windows. `--hook-form shell` is avail
 
 ## CI matrix
 
-`.github/workflows/agent-bridge.yml`, `fail-fast: false`, npm cache on, Node 22 and 24:
+`.github/workflows/ci.yml`, `fail-fast: false`, npm cache on, Node 22 and 24:
 
 - **test-linux** (`ubuntu-latest`, Postgres 16 service, 20 min): e2e `sqlite supabase-local slack-local`, security,
   slack, concurrency `sqlite supabase-local slack-local`, cli, regressions. Same as before.

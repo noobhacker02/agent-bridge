@@ -1,0 +1,12 @@
+node_modules/
+*.log
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+*.token
+audit.jsonl
+.DS_Store

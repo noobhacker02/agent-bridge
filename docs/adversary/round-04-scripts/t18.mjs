@@ -1,6 +1,6 @@
-import { Client } from "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
-import { StdioClientTransport } from "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js";
-const AB = "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge";
+import { Client } from "/path/to/agent-bridge/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
+import { StdioClientTransport } from "/path/to/agent-bridge/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js";
+const AB = "/path/to/agent-bridge";
 const S = "/tmp/claude-0/-home-user-a/f9407917-d4b1-5c0a-a481-0ad006f6aa8a/scratchpad/adv4";
 const db = `${S}/t18.db`;
 const open = async (name, extra = {}) => {

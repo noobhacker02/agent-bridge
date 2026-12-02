@@ -38,6 +38,26 @@ Then, in the repo:
 `.codex/config.toml` holds absolute paths for this machine, so you probably want `.codex/` in `.gitignore`. As with
 `.mcp.json`, a committed project config that names a command is something every collaborator who trusts the project will run.
 
+### Troubleshooting: "bridge" is not listed / `codex exec` has no bridge tools
+
+Almost always the project is not trusted. Codex drops a project's `.codex/` until it is, and `codex exec` never asks. Check with
+`cd <repo> && codex mcp list`: `bridge` must be in the list. Fix it with either of:
+
+- `init ... --client codex --trust-codex`: appends `[projects.'<repo or git root>'] trust_level = "trusted"` to `~/.codex/config.toml`
+  (or `$CODEX_HOME/config.toml`), once. Without the flag `init` only prints that snippet and never edits your user config.
+- Start interactive `codex` in the repo and answer the trust prompt.
+
+Reproduced and fixed this way with codex-cli 0.173.0 on Windows: before trusting, `codex mcp list` had no `bridge`; after, it
+did, and two agents (`frontend`, `backend`, each its own repo, one SQLite file) exchanged a message through `codex exec`
+(`whoami`, `send_message`, `check_inbox`, a reply in the same thread).
+
+`codex exec` has no one to ask, so `send_message` (the only tool that needs approval) fails with "approval policy is never"
+unless you allow it, for example `codex exec -c 'mcp_servers.bridge.default_tools_approval_mode="approve"' "..."` (that is how the
+check above was run).
+
+On Node 22.5 to 22.12 `init` also writes `NODE_OPTIONS = "--experimental-sqlite"` into the entry's `env` (Codex does not pass your
+shell's environment to the server).
+
 Re-running `init` for the same agent replaces the entry and the hook; it does not duplicate them (see "Merging").
 
 ## What was verified, and where

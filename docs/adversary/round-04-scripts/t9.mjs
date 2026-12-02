@@ -1,4 +1,4 @@
-const AB = "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge";
+const AB = "/path/to/agent-bridge";
 const cur = await import(AB + "/clients/cursor.js");
 const cdx = await import(AB + "/clients/codex.js");
 const env = { AGENT_NAME: "web", AGENT_BRIDGE_DB: "C:\\Users\\a\u2018; calc.exe; \u2018b\\bridge.db" };

@@ -267,7 +267,7 @@ recommendations; where a standard backs one, it is linked.
 
 ## 6. Prioritised requirements for agent-bridge
 
-"Today" is judged from `README.md`, `stores/*.js`, `server.js` and `cli.js` in `/home/user/a/agent-bridge`.
+"Today" is judged from `README.md`, `stores/*.js`, `server.js` and `cli.js` in `/path/to/agent-bridge`.
 
 | # | Requirement | Why (environment / regulation) | Priority | Meets today? |
 |---|---|---|---|---|

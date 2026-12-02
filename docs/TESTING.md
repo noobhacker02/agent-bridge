@@ -1,7 +1,7 @@
 # Testing: every suite, what it proves, and what needs real credentials
 
 `npm test` runs every suite that needs **no API key, no real Supabase project and no real Slack workspace**. CI runs the same suites on each push
-([`.github/workflows/agent-bridge.yml`](../../.github/workflows/agent-bridge.yml)). The Supabase stand-in is a real
+([`.github/workflows/agent-bridge.yml`](../.github/workflows/ci.yml)). The Supabase stand-in is a real
 Postgres set up with Supabase's roles and default grants ([`test/supabase-roles.sql`](../test/supabase-roles.sql), UTF8
 like Supabase), behind [`test/fake-postgrest.js`](../test/fake-postgrest.js). That file is a small look-alike of
 Supabase's REST layer with the behaviour the client depends on: `apikey` → role, named-argument RPC, 204 for `void`, the
@@ -47,7 +47,7 @@ npm run test:live             # your real Supabase project (needs keys, see belo
 
 ## Platforms (CI)
 
-[`.github/workflows/agent-bridge.yml`](../../.github/workflows/agent-bridge.yml) runs on every push:
+[`.github/workflows/agent-bridge.yml`](../.github/workflows/ci.yml) runs on every push:
 - **Linux** × Node 22 and 24, with a Postgres 16 service: every suite.
 - **macOS and Windows** × Node 22 and 24: every suite that needs no Postgres (SQLite, Slack and relay;
   `AGENT_BRIDGE_TEST_NO_PG=1` skips the Postgres parts of the CLI and regression suites).

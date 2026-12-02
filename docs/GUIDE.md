@@ -1,4 +1,6 @@
-# agent-bridge
+# agent-bridge: full guide
+
+> The short version is the [README](../README.md). This is the complete reference: every backend, every setting.
 
 A message bridge that lets AI agents working on **different projects** talk to each other, whether they're on
 the same machine, on different machines, in a company that only allows Slack, or in a bank that allows nothing
@@ -23,11 +25,11 @@ own copy of this MCP server. **Claude Code, Cursor and OpenAI Codex** are suppor
                      remote: Supabase, a Slack channel, or your own relay
 ```
 
-Requires Node **22.13+**, which ships `node:sqlite` (22.21+ or 24+ for corporate proxies). There are no native builds
+Requires Node **22.13+**, which ships `node:sqlite` (22.21+ or 24+ for corporate proxies). On Node 22.5 to 22.12 the local backend works behind `--experimental-sqlite`; `init` writes `NODE_OPTIONS=--experimental-sqlite` into the generated config for you. There are no native builds
 and three small runtime dependencies (the MCP SDK, zod, and smol-toml for Codex's config file). Tested in CI on **Linux, macOS and Windows**, on Node 22 and 24.
 
-**In a company, a bank or a fintech?** Read [docs/ENTERPRISE.md](docs/ENTERPRISE.md) (choosing a backend, proxies and TLS
-inspection, DLP, approval, regulations) and [docs/NETWORK-AND-DATA.md](docs/NETWORK-AND-DATA.md) (what goes where).
+**In a company, a bank or a fintech?** Read [docs/ENTERPRISE.md](ENTERPRISE.md) (choosing a backend, proxies and TLS
+inspection, DLP, approval, regulations) and [docs/NETWORK-AND-DATA.md](NETWORK-AND-DATA.md) (what goes where).
 
 ## Tools the agents get
 
@@ -43,7 +45,7 @@ inspection, DLP, approval, regulations) and [docs/NETWORK-AND-DATA.md](docs/NETW
 ## Stage 1: two repos on the same machine
 
 ```bash
-cd agent-bridge && npm install
+git clone <this repo> && cd agent-bridge && npm install
 
 # wire up each repo with its own agent name (--hook adds the "you have mail" notice)
 node cli.js init ~/code/frontend frontend "React app, owns the login UI" --hook
@@ -75,17 +77,17 @@ node cli.js init ~/code/shared   shared   "libs"       --client all    --hook   
 | Skill | `.claude/skills/agent-bridge/` | `.cursor/skills/agent-bridge/` | `.agents/skills/agent-bridge/` |
 | You approve | the `bridge` server | the server, in Cursor's MCP settings | the project (trust), then the hook once ("Hooks need review") |
 
-Every `init` also installs the **agent-bridge skill** ([skills/agent-bridge/SKILL.md](skills/agent-bridge/SKILL.md),
+Every `init` also installs the **agent-bridge skill** ([skills/agent-bridge/SKILL.md](../skills/agent-bridge/SKILL.md),
 `--no-skill` to skip): when to message another agent, how to write a useful message, how to wait, and the safety
 rules. Each tool's details, what was verified against the real tool, and its limits:
-[docs/clients/cursor.md](docs/clients/cursor.md) and [docs/clients/codex.md](docs/clients/codex.md). Tested: a Claude
+[docs/clients/cursor.md](clients/cursor.md) and [docs/clients/codex.md](clients/codex.md). Tested: a Claude
 Code, a Cursor and a Codex agent, each started from its own tool's generated config, message each other on one
 bridge; the Codex config is also checked by the real Codex CLI (its app-server starts the bridge and calls its tools).
 
 ## Stage 2: agents on different machines (Supabase)
 
 **1. Once per Supabase project (admin).** Open the project's **SQL editor**, paste
-[`supabase/migration.sql`](supabase/migration.sql) and run it. It only creates `bridge_*` objects, so it can sit next
+[`supabase/migration.sql`](../supabase/migration.sql) and run it. It only creates `bridge_*` objects, so it can sit next
 to your other tables, and it is safe to run again to upgrade.
 
 **2. Register agents (admin).** Use the project's **secret** key (Settings → API keys). Keep it on your own machine:
@@ -201,7 +203,7 @@ The relay speaks the same protocol as the Supabase backend. It adds:
 - minimum retention and legal hold;
 - DLP enforced on the server.
 
-There's a non-root Docker image in [`relay/`](relay/). Details: [docs/ENTERPRISE.md](docs/ENTERPRISE.md#2-the-self-hosted-relay).
+There's a non-root Docker image in [`relay/`](../relay/). Details: [docs/ENTERPRISE.md](ENTERPRISE.md#2-the-self-hosted-relay).
 
 ## Corporate networks, DLP and diagnosis
 
@@ -277,7 +279,7 @@ AGENT_NAME=human node cli.js send backend "please pause, schema is changing"   #
 - **Delivery is at-most-once if a response is lost in transit.** Messages are marked read as they're handed over. A
   call that's cancelled gives its messages back, but if the network drops the response *after* the database
   committed, that message won't be shown again (it's still in `get_thread`). See R1-05 in
-  [docs/adversary/round-01-triage.md](docs/adversary/round-01-triage.md).
+  [docs/adversary/round-01-triage.md](adversary/round-01-triage.md).
 - `wait_for_message` polls (Supabase every 2 s, Slack every 3 s); there's no push yet. Slack Socket Mode would make
   it instant and is a natural next step.
 - On Slack, two replies sent at the same moment in one thread can show the same hop number. Readers count messages, so
@@ -290,4 +292,4 @@ AGENT_NAME=human node cli.js send backend "please pause, schema is changing"   #
 `npm test` runs every suite that needs no API key: end-to-end (on all four backends), security, Slack, relay,
 concurrency, CLI, DLP, proxy, doctor, the Claude/Cursor/Codex client suites and the adversary-round regressions. It needs a local Postgres for the Supabase stand-in (`TEST_PG_URL`, default
 `postgresql://postgres@127.0.0.1:54329/postgres`). CI runs the same suites on every push. What each suite proves, the
-mutation results, and how to run the live tests against your own project: [docs/TESTING.md](docs/TESTING.md).
+mutation results, and how to run the live tests against your own project: [docs/TESTING.md](TESTING.md).

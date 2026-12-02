@@ -1,4 +1,4 @@
-const AB = "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge";
+const AB = "/path/to/agent-bridge";
 const { resolveIdentityEnv } = await import(AB + "/store.js");
 const base = { AGENT_BRIDGE_NAME_FROM: "project", AGENT_BRIDGE_TOKEN_FILE: "~/.agent-bridge/tokens/{agent}.token" };
 console.log("cwd=/work/billing, no ambient:", resolveIdentityEnv(base, "/work/billing").AGENT_NAME);

@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import net from "node:net";
 import { slackLocalBackend, supabaseLocalBackend } from "./backends.js";
-import { runCli, summary, test } from "./harness.js";
+import { IS_WIN, runCli, skip, summary, test } from "./harness.js";
+
+const posixTest = (name, fn) => (IS_WIN ? skip(name, "POSIX-only (file modes)") : test(name, fn));
 
 const tmp = mkdtempSync(join(tmpdir(), "agent-bridge-doctor-"));
 const HOME = join(tmp, "home");
@@ -66,7 +68,7 @@ await test("a mailbox path that can't exist (parent is a file) is a FAIL", async
   assert.match(r.out, /is not a directory/);
 });
 
-await test("a world-readable mailbox is a FAIL (chmod 600), a group-readable one a WARN, a private one OK", async () => {
+await posixTest("a world-readable mailbox is a FAIL (chmod 600), a group-readable one a WARN, a private one OK", async () => {
   const env = SQ("delta");
   await doctor(env); // creates the mailbox
   chmodSync(env.AGENT_BRIDGE_DB, 0o644);
@@ -83,7 +85,7 @@ await test("a world-readable mailbox is a FAIL (chmod 600), a group-readable one
   assert.ok(has(good.out, "OK  ", "Mailbox permissions"), good.out);
 });
 
-await test("a world-accessible mailbox directory is a WARN", async () => {
+await posixTest("a world-accessible mailbox directory is a WARN", async () => {
   const d = dir("open-dir", 0o755);
   const r = await doctor({ ...SQ("eps"), AGENT_BRIDGE_DB: join(d, "bridge.db") });
   assert.ok(has(r.out, "WARN", "Mailbox directory permissions"), r.out);

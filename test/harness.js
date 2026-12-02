@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 export const SERVER = fileURLToPath(new URL("../server.js", import.meta.url));
 export const CLI = fileURLToPath(new URL("../cli.js", import.meta.url));
 
+import { SQLITE_FLAG, needsSqliteFlag } from "../sqlite-flag.js";
+
 export const IS_WIN = process.platform === "win32";
 
 // Env for a child process that needs a home directory: os.homedir() reads HOME on POSIX but
@@ -18,6 +20,8 @@ export const baseEnv = (home) => ({
   PATH: process.env.PATH,
   ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
   ...(home ? homeEnv(home) : {}),
+  // Node 22.5-22.12 has node:sqlite only behind a flag; a child started with a minimal env still needs it
+  ...(needsSqliteFlag() ? { NODE_OPTIONS: SQLITE_FLAG } : {}),
 });
 
 // rmSync that survives Windows still holding a just-closed file (SQLite, a killed child) for a moment.

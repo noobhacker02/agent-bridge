@@ -1,4 +1,4 @@
-const AB = "/home/user/a/.claude/worktrees/agent-afdfad158458690dc/agent-bridge";
+const AB = "/path/to/agent-bridge";
 const { editConfigToml } = await import(AB + "/clients/codex.js");
 const env = { AGENT_NAME: "web" };
 const t = (name, text) => {
