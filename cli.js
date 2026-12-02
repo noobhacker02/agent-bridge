@@ -36,7 +36,7 @@ Setup
 Watching (local: all traffic; Supabase: traffic of the agent whose token you use)
   whoami | agents | log [n] | tail
   send <to> <text...>             send as AGENT_NAME (local, default "human") or as the token's agent
-                                       (the text is taken verbatim, flag-looking words included; "--" ends options)
+                                  (the text is taken verbatim, flag-looking words included; "--" ends options)
   peek [name] [--set K=V ...]     print an "unread mail" note if any (used by the hook; --set passes
                                   bridge settings without a shell, for exec-form hooks; proxy and CA
                                   settings (HTTPS_PROXY, NODE_EXTRA_CA_CERTS, ...) make peek re-run itself once
