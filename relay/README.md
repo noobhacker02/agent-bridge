@@ -133,15 +133,15 @@ new log file. Turning a key on for an existing unkeyed log works: the old lines 
 
 ```bash
 RELAY_AUDIT_KEY_FILE=audit.key node cli.js verify-audit /var/log/agent-bridge/audit.jsonl     # OK (N line(s); keyed; last hash ...)  or  BROKEN at line N
-node cli.js verify-audit audit.jsonl --head <hash>    # auditor: the hash you recorded earlier must still be in the log
-node cli.js verify-audit audit.jsonl --require-keyed  # fail on any unkeyed line
+RELAY_AUDIT_KEY_FILE=audit.key node cli.js verify-audit audit.jsonl --head <hash>    # auditor: the hash you recorded earlier must still be in the log
+RELAY_AUDIT_KEY_FILE=audit.key node cli.js verify-audit audit.jsonl --require-keyed  # fail on any unkeyed line
 ```
 
 With a key given, a log in which no line is keyed fails (it was never keyed, or was rewritten without the key).
 
 An edited, deleted or reordered line breaks the chain at the first affected line. Lines cut off the *end* are only detectable against
 a "last hash" you recorded elsewhere, so store it somewhere else periodically (WORM storage, a ticket, a syslog line) and check it with `--head`
-(it passes while that hash is still in the log, so the log may have grown since). Run one relay
+(it passes while that hash is still in the log, so the log may have grown since; `--head` needs the 64-character hash, a missing or malformed one is an error). Run one relay
 process per audit file.
 
 If a write is cut short (disk full, crash), the next start (or the next write) ends the partial line and records a `chain.repair` entry
