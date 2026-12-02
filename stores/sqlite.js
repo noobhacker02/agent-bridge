@@ -51,7 +51,7 @@ const DAY = 24 * 60 * MINUTE;
 
 export class SqliteStore {
   // dlpMode: set by the relay (its own, validated setting); unset means "from AGENT_BRIDGE_DLP" as for any client.
-  constructor({ agentName, dbPath, busyTimeoutMs = 10000, limits = {}, dlpMode = undefined }) {
+  constructor({ agentName, dbPath, busyTimeoutMs = 10000, limits = {}, dlpMode = undefined, touchIntervalMs = 5000 }) {
     try {
       validateAgentName(agentName, "AGENT_NAME"); // R1-09
     } catch (e) {
@@ -59,6 +59,9 @@ export class SqliteStore {
     }
     this.agent = agentName;
     this.dbPath = dbPath;
+    this.busyTimeoutMs = busyTimeoutMs;
+    this.touchIntervalMs = touchIntervalMs;
+    this.touchedAt = new Map(); // agent -> time of its last last_seen write (shared by the relay's per-request views of one store)
     this.pollIntervalMs = 1000;
     this.limits = { ...DEFAULT_ABUSE_LIMITS, ...limits };
     this.dlpMode = dlpMode;
@@ -162,11 +165,20 @@ export class SqliteStore {
       .run(this.agent, description, projectDir, this.now());
   }
 
-  // "last seen" moves on any tool call, not only whoami. Best effort: a busy database must not fail the call itself.
-  // Only an agent that has registered (heartbeat/whoami) has a row to update.
+  // "last seen" moves on any tool call, not only whoami. Strictly best effort, and it must never slow a call down:
+  // at most one write per touchIntervalMs per agent, and it does not wait for a busy database (busy_timeout 0: a
+  // locked database just skips this update). Only an agent that has registered (heartbeat/whoami) has a row to update.
   touchLastSeen() {
+    const nowMs = Date.now();
+    if (nowMs - (this.touchedAt.get(this.agent) ?? 0) < this.touchIntervalMs) return;
+    this.touchedAt.set(this.agent, nowMs);
     try {
-      this.db.prepare(`UPDATE agents SET last_seen = ? WHERE name = ?`).run(this.now(), this.agent);
+      this.db.exec("PRAGMA busy_timeout = 0");
+      try {
+        this.db.prepare(`UPDATE agents SET last_seen = ? WHERE name = ?`).run(this.now(), this.agent);
+      } finally {
+        this.db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(this.busyTimeoutMs))}`);
+      }
     } catch {
       // ignore
     }

@@ -338,10 +338,11 @@ try {
   });
 
   await test("local SQLite 'last seen' moves on any tool call, not only whoami", async () => {
-    const { createStore } = await import("../store.js");
-    const mk = (agentName) => createStore({ env: { ...env, AGENT_BRIDGE_DB: join(tmp, "seen.db") }, agentName });
-    const a = await mk("seen-a");
-    const b = await mk("seen-b");
+    const { SqliteStore } = await import("../stores/sqlite.js");
+    const db = join(tmp, "seen.db");
+    const mk = (agentName, touchIntervalMs = 0) => new SqliteStore({ agentName, dbPath: db, touchIntervalMs });
+    const a = mk("seen-a");
+    const b = mk("seen-b");
     await a.whoami();
     await b.whoami();
     const seen = async () => (await b.listAgents()).find((x) => x.name === "seen-a").last_seen;
@@ -358,6 +359,36 @@ try {
       const now = await seen();
       assert.ok(now > last, `${label} did not update last_seen (${last} -> ${now})`);
       last = now;
+    }
+  });
+
+  await test("last_seen writes are throttled and never wait for a locked database", async () => {
+    const { SqliteStore } = await import("../stores/sqlite.js");
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = join(tmp, "seen2.db");
+    const a = new SqliteStore({ agentName: "slow-a", dbPath: db, busyTimeoutMs: 4000 }); // default throttle (5 s)
+    const b = new SqliteStore({ agentName: "slow-b", dbPath: db, touchIntervalMs: 0 });
+    await a.whoami();
+    await b.whoami();
+    const seen = async () => (await b.listAgents()).find((x) => x.name === "slow-a").last_seen;
+    await a.recent({}); // first touch of this interval
+    const first = await seen();
+    await new Promise((r) => setTimeout(r, 15));
+    await a.recent({});
+    assert.equal(await seen(), first, "last_seen was written twice inside the throttle interval");
+    // another process holds the write lock: reads must not wait for it
+    const a2 = new SqliteStore({ agentName: "slow-a", dbPath: db, busyTimeoutMs: 4000, touchIntervalMs: 0 });
+    const locker = new DatabaseSync(db);
+    locker.exec("BEGIN IMMEDIATE");
+    try {
+      const t0 = Date.now();
+      await a2.inbox({ markRead: false });
+      await a2.recent({});
+      await a2.listAgents();
+      assert.ok(Date.now() - t0 < 1500, `reads waited ${Date.now() - t0} ms for the lock`);
+    } finally {
+      locker.exec("ROLLBACK");
+      locker.close();
     }
   });
 } finally {
