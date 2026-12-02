@@ -268,6 +268,29 @@ try {
     // peek ignores what it doesn't know (it runs as a hook and must never fail loudly)
     assert.equal((await runCli(["peek", "web", "--whatever"], env)).code, 0);
   });
+
+  await test("a redirect from SUPABASE_URL fails fast with a clear message: not a network blip, not retried, not followed", async () => {
+    const http = await import("node:http");
+    const { SupabaseStore } = await import("../stores/supabase.js");
+    const { NetworkError } = await import("../stores/common.js");
+    let hits = 0;
+    const srv = http.createServer((req, res) => {
+      hits++;
+      res.writeHead(308, { Location: "http://127.0.0.1:9/elsewhere" });
+      res.end();
+    });
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const s = new SupabaseStore({ url: `http://127.0.0.1:${srv.address().port}`, key: "sb_publishable_x", token: "a".repeat(32) });
+      const err = await s.whoami().then(() => null, (e) => e);
+      assert.ok(err, "whoami should fail");
+      assert.ok(!(err instanceof NetworkError), `reported as a network error: ${err.message}`);
+      assert.match(err.message, /redirect \(HTTP 308\).*SUPABASE_URL/);
+      assert.equal(hits, 1, "a redirect was retried");
+    } finally {
+      srv.close();
+    }
+  });
 } finally {
   rmrf(tmp);
 }

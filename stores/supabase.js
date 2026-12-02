@@ -39,8 +39,9 @@ export class SupabaseStore {
           headers,
           body: JSON.stringify(args),
           signal: AbortSignal.timeout(TIMEOUT_MS),
-          // Never follow redirects: a 307/308 would re-send the token or secret key elsewhere (R1-12).
-          redirect: "error",
+          // Never follow redirects: a 307/308 would re-send the token or secret key elsewhere (R1-12). "manual" hands the 3xx
+          // back so it is reported as a wrong URL below, instead of an "error" that looks like a retryable network failure.
+          redirect: "manual",
         });
       } catch (e) {
         if (attempt < retries) {

@@ -188,7 +188,7 @@ const MUTATIONS = [
   { name: "R1-11 client counts UTF-16 units", file: "stores/common.js",
     find: `  if (charLength(body) > maxBody)`, replace: `  if (body.length > maxBody)`, suite: R1 },
   { name: "R1-12 client follows redirects", file: "stores/supabase.js",
-    find: `          redirect: "error",`, replace: ``, suite: R1,
+    find: `          redirect: "manual",`, replace: ``, suite: R1,
     also: { find: `      if (res.status >= 300 && res.status < 400) {`, replace: `      if (false) {` } },
   { name: "R1-13 bad thread_id waited out", file: "server.js",
     find: `    if (thread_id != null && !validThread) return fail(\`Unknown thread_id \${thread_id}.\`); // R1-13`, replace: ``,
