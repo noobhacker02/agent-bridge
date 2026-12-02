@@ -13,7 +13,7 @@ third-party register, GDPR transfer assessments, PCI scoping). Background and so
 - **The relay** (`relay.js`, optional). A server you run on your own host. It listens on one port (HTTPS, optionally
   mTLS) and makes no outbound connections.
 - **No telemetry, no update checks, no other hosts.** The code makes network calls in exactly three places, all to the
-  configured URL: `stores/supabase.js` and `stores/slack.js` (`fetch`, with `redirect: "error"` so a response can't
+  configured URL: `stores/supabase.js` and `stores/slack.js` (`fetch`, never following redirects (`"error"` for Slack, `"manual"` for Supabase, which then reports the wrong URL) so a response can't
   send a request, and its credentials, anywhere else), and `stores/tls-fetch.js` (`https.request`, only for a relay
   that requires client certificates). Plain `http://` is refused except on loopback.
 
