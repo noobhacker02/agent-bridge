@@ -88,6 +88,8 @@ jobs:
         run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js
       - name: Adversary round 4 regressions (multi-client init, doctor, hooks)
         run: node test/regressions-r4.js
+      - name: Keyed audit log (HMAC chain, startup verification, pinned head) and the no-Postgres runner
+        run: node test/audit-keyed.js && node test/nopg-script.js
       - name: Old-Node flag logic and Codex trust step
         run: node test/old-node.js && node test/trust-codex.js
 
@@ -144,5 +146,7 @@ jobs:
         run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js
       - name: Adversary round 4 regressions (multi-client init, doctor, hooks)
         run: node test/regressions-r4.js
+      - name: Keyed audit log (HMAC chain, startup verification, pinned head) and the no-Postgres runner
+        run: node test/audit-keyed.js && node test/nopg-script.js
       - name: Old-Node flag logic and Codex trust step
         run: node test/old-node.js && node test/trust-codex.js
