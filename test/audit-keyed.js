@@ -170,6 +170,53 @@ try {
     writeFileSync(kf, AKEY + "\n");
     assert.equal(loadConfig({ ...base, RELAY_AUDIT_LOG: log }, ["--audit-key-file", kf]).auditKey, AKEY);
   });
+  await test("an empty audit file does not pass keyed verification (key given, or requireKeyed)", async () => {
+    const f = auditFile("empty");
+    writeFileSync(f, "");
+    assert.equal(verifyAuditLog(f, { key: AKEY }).ok, false);
+    assert.equal(verifyAuditLog(f, { requireKeyed: true }).ok, false);
+    assert.equal(verifyAuditLog(f, { key: AKEY, requireKeyed: true }).ok, false);
+    new AuditLog(f, false, { key: AKEY }).close(); // starting a log on an empty file is fine
+  });
+
+  await test("startup verifies the whole existing chain: an edited earlier line, or keyed history under an unkeyed tail, is not appended to", async () => {
+    const f = auditFile("startup");
+    writeLog(f, AKEY, ["one", "two", "three"]);
+    const lines = readFileSync(f, "utf8").trim().split("\n");
+    const edited = JSON.parse(lines[0]);
+    edited.action = "changed";
+    writeFileSync(f, [JSON.stringify(edited), ...lines.slice(1)].join("\n") + "\n");
+    assert.throws(() => new AuditLog(f, false, { key: AKEY }), /fails verification at line 1/);
+    // keyed lines followed by an unkeyed tail (an unkeyed relay appended to a keyed log)
+    const g = auditFile("startup-tail");
+    writeLog(g, AKEY);
+    const gl = readFileSync(g, "utf8").trim().split("\n");
+    const u = { ts: "2026-01-01T00:00:00.000Z", action: "tail", prev: sha(gl.at(-1)) };
+    appendFileSync(g, JSON.stringify({ ...u, hash: sha(JSON.stringify(u)) }) + "\n");
+    assert.throws(() => new AuditLog(g, false), /fails verification/);
+    assert.throws(() => new AuditLog(g, false, { key: AKEY }), /unkeyed line after a keyed one/);
+  });
+
+  await test("a repair entry covers every line of the malformed run, not only the last", async () => {
+    const f = auditFile("junkrun");
+    writeLog(f, AKEY, ["one", "two"]);
+    appendFileSync(f, "garbage one\ngarbage two\npartial");
+    const a = new AuditLog(f, false, { key: AKEY });
+    a.write({ action: "three" });
+    a.close();
+    assert.equal(verifyAuditLog(f, { key: AKEY }).ok, true);
+    const text = readFileSync(f, "utf8");
+    writeFileSync(f, text.replace("garbage one", "garbage ONE"));
+    assert.equal(verifyAuditLog(f, { key: AKEY }).ok, false, "an earlier junk line was changed unnoticed");
+    // the unkeyed form too
+    const u = auditFile("junkrun-unkeyed");
+    writeLog(u, null, ["one"]);
+    appendFileSync(u, "junk a\njunk b");
+    new AuditLog(u).close();
+    assert.equal(verifyAuditLog(u).ok, true);
+    writeFileSync(u, readFileSync(u, "utf8").replace("junk a", "junk X"));
+    assert.equal(verifyAuditLog(u).ok, false);
+  });
 } finally {
   rmrf(tmp);
 }

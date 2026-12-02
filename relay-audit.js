@@ -72,7 +72,7 @@ export class AuditLog {
     this.last = GENESIS; // `prev` of the next entry
     this.failed = false; // the last write failed (cleared by the next success)
     this.failures = 0;
-    this.torn = null; // { after, junkHash, unterminated }: junk at the end of the file that needs a repair entry
+    this.torn = null; // { after, texts, unterminated }: junk at the end of the file that needs a repair entry
     this.size = 0; // bytes we know are in the file
     this.writer = writeAll; // replaceable (tests simulate a full disk)
     if (!path) return;
@@ -83,6 +83,11 @@ export class AuditLog {
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
+    // Never append to a log that already fails verification (an edited earlier line, a keyed log without its key or
+    // with another key, an unkeyed line after keyed ones): the damage would be buried under valid-looking new lines.
+    // A torn tail is fine: it is sealed below.
+    const v = verifyAuditText(text, { key, forAppend: true });
+    if (!v.ok) throw new Error(`audit log ${path} fails verification at line ${v.line}: ${v.reason}. Not appending to it: investigate, or move it aside to start a new log`);
     this.#scan(text);
     this.fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
     const st = fstatSync(this.fd);
@@ -105,26 +110,18 @@ export class AuditLog {
     if (terminated) lines.pop();
     let i = lines.length - 1;
     while (i >= 0 && !looksLikeEntry(lines[i])) i--;
-    if (i >= 0) this.#checkKey(parseEntry(lines[i]));
     const after = i >= 0 ? this.#h(lines[i]) : GENESIS;
     if (i === lines.length - 1) {
       this.last = after;
       return;
     }
-    // junk after the last good line
-    this.torn = { after, junkHash: this.#h(lines[lines.length - 1]), unterminated: !terminated };
+    // junk after the last good line (the repair entry covers every line of it)
+    this.torn = { after, texts: lines.slice(i + 1), unterminated: !terminated };
     this.last = after;
   }
 
   #h(s) {
     return digest(this.key, s);
-  }
-
-  // Continuing a keyed log needs the same key (a restart without it would otherwise quietly downgrade the log).
-  #checkKey(last) {
-    if (last?.alg !== KEYED_ALG) return;
-    if (!this.key) throw new Error(`${this.path} is a keyed audit log (HMAC): set RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE to the key it was written with`);
-    if (last.hash !== hashOf(last, this.key)) throw new Error(`RELAY_AUDIT_KEY does not match the key ${this.path} was written with (or its last line was edited)`);
   }
 
   #line(entry, prev) {
@@ -140,7 +137,10 @@ export class AuditLog {
       this.size += 1;
       t.unterminated = false;
     }
-    const rep = this.#line({ action: "chain.repair", reason: "torn or partial line sealed", after: t.after }, t.junkHash);
+    const rep = this.#line(
+      { action: "chain.repair", reason: "torn or partial line sealed", after: t.after, junk_all: this.#h(t.texts.join("\n")) },
+      this.#h(t.texts[t.texts.length - 1])
+    );
     this.writer(this.fd, rep + "\n");
     this.size += Buffer.byteLength(rep) + 1;
     this.last = this.#h(rep);
@@ -157,8 +157,8 @@ export class AuditLog {
     if (!partial) return;
     const after = this.torn ? this.torn.after : this.last;
     const terminated = partial.endsWith("\n");
-    const lastLine = partial.replace(/\n$/, "").split("\n").pop();
-    this.torn = { after, junkHash: this.#h(lastLine), unterminated: !terminated };
+    const texts = [...(this.torn?.texts ?? []), ...partial.replace(/\n$/, "").split("\n")];
+    this.torn = { after, texts, unterminated: !terminated };
   }
 
   #failed(e, strict) {
@@ -219,14 +219,19 @@ export class AuditLog {
 // options.key: the HMAC key (needed for a keyed log). options.head: a hash you recorded earlier (what `last` was then):
 // it must still be in the chain, else lines were cut off the end or the log was replaced. options.requireKeyed: fail
 // on any unkeyed line (use it once a log is known to be keyed from its first line).
-export function verifyAuditLog(path, { key = null, head = null, requireKeyed = false } = {}) {
-  const text = readFileSync(path, "utf8");
+export function verifyAuditLog(path, options = {}) {
+  return verifyAuditText(readFileSync(path, "utf8"), options);
+}
+
+// options.forAppend: the check the relay makes before it continues a log: a torn tail is accepted (it gets sealed),
+// and a log with no keyed line yet may be started on a key.
+export function verifyAuditText(text, { key = null, head = null, requireKeyed = false, forAppend = false } = {}) {
   const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   const H = (keyed, s) => (keyed ? digest(key, s) : sha256hex(s));
   const prevOf = (keyed, s) => (s == null ? GENESIS : H(keyed, s));
   let prevText = null; // the last good line
-  let junk = null; // a run of lines that are not entries: { start, reason, afterText, lastText }
+  let junk = null; // a run of lines that are not entries: { start, reason, afterText, texts }
   let repairs = 0;
   let keyedLines = 0;
   let unkeyedLines = 0;
@@ -246,13 +251,13 @@ export function verifyAuditLog(path, { key = null, head = null, requireKeyed = f
     }
     if (entry === undefined || entry === null || typeof entry !== "object" || Array.isArray(entry)) {
       const reason = entry === undefined ? "not valid JSON" : "not a JSON object";
-      if (junk) junk.lastText = lines[i];
-      else junk = { start: n, reason, afterText: prevText, lastText: lines[i] };
+      if (junk) junk.texts.push(lines[i]);
+      else junk = { start: n, reason, afterText: prevText, texts: [lines[i]] };
       continue;
     }
     if (entry.alg !== undefined && entry.alg !== KEYED_ALG) return { ok: false, line: n, reason: `unknown audit hash algorithm "${entry.alg}"` };
     const keyed = entry.alg === KEYED_ALG;
-    if (keyed && !key) return { ok: false, line: n, reason: "this log is keyed (HMAC): give the audit key (RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE)" };
+    if (keyed && !key) return { ok: false, line: n, reason: "this is a keyed audit log (HMAC): give the audit key (RELAY_AUDIT_KEY or RELAY_AUDIT_KEY_FILE) it was written with" };
     if (!keyed && keyedLines) return { ok: false, line: n, reason: "unkeyed line after a keyed one (the log was rewritten without the key)" };
     if (!keyed && requireKeyed) return { ok: false, line: n, reason: "unkeyed line, but a keyed log is required" };
     if (keyed) keyedLines++;
@@ -260,7 +265,12 @@ export function verifyAuditLog(path, { key = null, head = null, requireKeyed = f
     const edited = { ok: false, line: n, reason: "line content does not match its hash (edited)" };
     if (junk) {
       // junk is only acceptable when the very next entry is the repair entry that covers it
-      const covers = entry.action === "chain.repair" && entry.prev === prevOf(keyed, junk.lastText) && entry.after === prevOf(keyed, junk.afterText);
+      // (every junk line must be covered, via junk_all; only an old unkeyed repair entry covers just the last one)
+      const covers =
+        entry.action === "chain.repair" &&
+        entry.prev === prevOf(keyed, junk.texts[junk.texts.length - 1]) &&
+        entry.after === prevOf(keyed, junk.afterText) &&
+        (entry.junk_all === undefined ? !keyed : entry.junk_all === H(keyed, junk.texts.join("\n")));
       if (!covers) return brokenJunk(junk, false);
       if (entry.hash !== hashOf(entry, keyed ? key : null)) return edited;
       repairs++;
@@ -272,10 +282,11 @@ export function verifyAuditLog(path, { key = null, head = null, requireKeyed = f
     prevText = lines[i];
     if (head) seen.set(H(keyed, prevText), n);
   }
-  if (junk) return brokenJunk(junk, true);
+  if (junk && !forAppend) return brokenJunk(junk, true);
+  if (!lines.length && !forAppend && (key || requireKeyed)) return { ok: false, line: 1, reason: "the log is empty: nothing to verify, and a keyed log is expected" };
   // Told the key, a log with no keyed line at all is not accepted: a log rewritten as plain SHA-256 would pass otherwise.
   // (An old unkeyed prefix is fine once keyed lines follow it: the first keyed line's `prev` covers it.)
-  if (key && lines.length && !keyedLines) {
+  if (key && lines.length && !keyedLines && !forAppend) {
     return { ok: false, line: 1, reason: "a key was given but no line is keyed: the log was never keyed, or was rewritten without the key (verify without the key to accept an old unkeyed log)" };
   }
   const last = prevText == null ? GENESIS : H(keyedLines > 0, prevText);
