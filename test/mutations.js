@@ -690,12 +690,12 @@ const MUTATIONS = [
   { name: "MC --no-skill ignored", file: "cli.js",
     find: `        if (!flags.has("--no-skill")) {`, replace: `        if (true) {`, suite: ["test/clients.js"] },
   { name: "MC unknown --client silently becomes claude", file: "cli.js",
-    find: "    else throw new Error(`--client: unknown client \"${v}\" (use claude, cursor, codex or all)`);",
+    find: "    else throw new Error(`--client: unknown client \"${v}\" (use claude, cursor, codex, antigravity or all)`);",
     replace: `    else out.add("claude");`, suite: ["test/clients.js"] },
   { name: "MC description from an earlier init lost", file: "cli.js",
     find: `          if (typeof prev === "string" && prev) {`, replace: `          if (false) {`, suite: ["test/clients.js"] },
   { name: "MC doctor accepts an unknown --client", file: "doctor.js",
-    find: "  if (client && !REPO_CONFIG_FILES[client]) throw new BridgeError(`unknown client \"${client}\" (use claude, cursor or codex)`);",
+    find: "  if (client && !REPO_CONFIG_FILES[client]) throw new BridgeError(`unknown client \"${client}\" (use claude, cursor, codex or antigravity)`);",
     replace: "", suite: ["test/clients.js"] },
   { name: "MC doctor calls an unparseable Codex config a missing entry", file: "doctor.js",
     find: "    if (r?.error) throw new BridgeError(`${p} could not be read: ${r.error}`);", replace: "", suite: ["test/clients.js"] },
@@ -750,7 +750,7 @@ const MUTATIONS = [
 
 // Mutations kept next to their suites (test/mutations-<part>.js, default export: an array): the coding-tool
 // clients, and the round-3 fixes (DLP, client config, relay).
-for (const c of ["codex", "cursor", "r3-dlp", "r3-config", "r3-relay"]) {
+for (const c of ["codex", "cursor", "antigravity", "r3-dlp", "r3-config", "r3-relay"]) {
   const url = new URL(`./mutations-${c}.js`, import.meta.url);
   if (existsSync(fileURLToPath(url))) MUTATIONS.push(...(await import(url)).default);
 }

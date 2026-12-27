@@ -688,11 +688,11 @@ export function probeDestination(env) {
 }
 
 // Which client's file `doctor <repo>` reads: the given one, else the first that exists, in this order.
-export const REPO_CONFIG_FILES = { claude: ".mcp.json", cursor: ".cursor/mcp.json", codex: ".codex/config.toml" };
+export const REPO_CONFIG_FILES = { claude: ".mcp.json", cursor: ".cursor/mcp.json", codex: ".codex/config.toml", antigravity: ".agents/mcp_config.json" };
 
 export async function envFromRepo(repoDir, base = process.env, { client } = {}) {
   const dir = resolve(repoDir);
-  if (client && !REPO_CONFIG_FILES[client]) throw new BridgeError(`unknown client "${client}" (use claude, cursor or codex)`);
+  if (client && !REPO_CONFIG_FILES[client]) throw new BridgeError(`unknown client "${client}" (use claude, cursor, codex or antigravity)`);
   const order = client ? [client] : Object.keys(REPO_CONFIG_FILES);
   const found = order.find((c) => existsSync(join(dir, REPO_CONFIG_FILES[c])));
   if (!found) {
@@ -718,7 +718,7 @@ export async function envFromRepo(repoDir, base = process.env, { client } = {}) 
     if (!srv) throw new BridgeError(`${p} has no "bridge" server; run "cli.js init" first.`);
     srvEnv = srv.env;
   } else {
-    // Cursor / Codex formats are parsed by their client module (clients/<client>.js).
+    // Cursor / Codex / Antigravity formats are parsed by their client module (clients/<client>.js).
     const mod = await import(`./clients/${found}.js`);
     let r;
     try {

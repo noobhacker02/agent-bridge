@@ -197,12 +197,19 @@ export class SqliteStore {
     };
   }
 
-  async listAgents() {
-    this.touchLastSeen();
+  // touch: false for `cli.js status`: looking must not make the caller's agent seem active.
+  async listAgents({ touch = true } = {}) {
+    if (touch) this.touchLastSeen();
     return this.db
       .prepare(`SELECT name, description, project_dir, last_seen FROM agents ORDER BY name`)
       .all()
       .map((r) => ({ ...r }));
+  }
+
+  // Local-only: { agent: unread count } for everyone with unread mail, for `cli.js status`.
+  unreadCounts() {
+    const rows = this.db.prepare(`SELECT to_agent, COUNT(*) AS n FROM messages WHERE read_at IS NULL GROUP BY to_agent`).all();
+    return Object.fromEntries(rows.map((r) => [r.to_agent, r.n]));
   }
 
   checkAbuseLimits(to, body) {
