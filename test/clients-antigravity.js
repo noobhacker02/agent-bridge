@@ -3,7 +3,8 @@
 //
 // The contract comes from Google's docs (antigravity.google/docs/hooks and /docs/mcp, read 2026-12-27; see
 // docs/clients/antigravity.md): the command runs through sh or cmd.exe, gets camelCase JSON on stdin, and answers with
-// JSON on stdout. The real Antigravity is not started here.
+// JSON on stdout. The real Antigravity is not started here (it needs a Google sign-in); docs/clients/antigravity.md says what
+// was checked with it by hand.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
