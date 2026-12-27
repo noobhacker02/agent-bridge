@@ -33,8 +33,8 @@ Re-running `init` replaces only our entries. To remove it, delete `bridge` from 
 
 `PreInvocation` runs before **every** model call, and what it injects stays in the conversation. So the hook:
 
-- injects a `systemMessage` step (`ephemeralMessage` is deprecated) once per conversation, and again only when the note changes or
-  new mail arrives after the old mail was read. It remembers a hash of the last note in `~/.agent-bridge/hook-state`; entries older
+- injects a `systemMessage` step (`ephemeralMessage` is deprecated) once per conversation, and again only when the note or the
+  unread messages it is about change. It remembers a hash of both in `~/.agent-bridge/hook-state`; entries older
   than 7 days are removed;
 - stays quiet in subagents (`rootConversationId` differs from `conversationId`), which share the agent's mailbox;
 - answers `{}` when there is nothing to say or the bridge is broken. It never blocks a model call.

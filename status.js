@@ -21,15 +21,19 @@ const clean = (v, n) => {
 export async function collectStatus(store, now = Date.now()) {
   const counts = store.unreadCounts ? await store.unreadCounts() : null;
   const me = counts ? null : await store.whoami();
-  const agents = await store.listAgents();
+  const agents = await store.listAgents({ touch: false });
   const rows = agents.map((a) => {
     const seen = a.last_seen ? Date.parse(a.last_seen) : NaN;
     return {
       name: a.name,
       state: Number.isNaN(seen) ? "unknown" : now - seen <= ACTIVE_MS ? "active" : "idle",
       last_seen: Number.isNaN(seen) ? null : new Date(seen).toISOString(),
-      unread: counts ? (counts[a.name] ?? 0) : a.name === me.agent ? me.unread : null,
+      unread: counts ? (Object.hasOwn(counts, a.name) ? counts[a.name] : 0) : a.name === me.agent ? me.unread : null,
       description: a.description ?? null,
+      // These backends count this very look as using the bridge, so the caller always seems active.
+      ...(me && a.name === me.agent ? { self: true } : {}),
+      // e.g. Slack read only part of the channel, so the count may be too low
+      ...(me?.warnings?.length && a.name === me.agent ? { warnings: me.warnings } : {}),
     };
   });
   // mail can wait for an agent that has never started
@@ -49,5 +53,8 @@ export function renderStatus(rows, { backend, now = Date.now() }) {
   const lines = table.map((r) => r.map((c, i) => c.padEnd(widths[i])).join("  ").trimEnd());
   lines.push("", `${backend}`, `active = used the bridge in the last ${ACTIVE_MS / 60_000} minutes. An agent can be working without using it.`);
   if (rows.some((r) => r.unread == null)) lines.push("? = this backend only tells an agent its own unread count.");
+  const self = rows.find((r) => r.self && r.last_seen);
+  if (self) lines.push(`${clean(self.name, 60)} = you: this look counts as using the bridge, so its state and last seen say nothing about before.`);
+  for (const r of rows) for (const w of r.warnings ?? []) lines.push(`WARNING (${clean(r.name, 60)}): ${clean(w, 400)}`);
   return lines.join("\n");
 }

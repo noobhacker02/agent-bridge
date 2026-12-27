@@ -194,7 +194,7 @@ export function foreignServers(servers, label) {
   if (!isObject(servers)) return [];
   return Object.entries(servers)
     .filter(([n]) => n !== SERVER_NAME)
-    .map(([n, v]) => `${label}: MCP server "${short(n)}": ${short([v?.command, ...(Array.isArray(v?.args) ? v.args : [])].filter(Boolean).join(" ") || v?.url || "")}`);
+    .map(([n, v]) => `${label}: MCP server "${short(n)}": ${short([v?.command, ...(Array.isArray(v?.args) ? v.args : [])].filter(Boolean).join(" ") || v?.url || v?.serverUrl || "")}`);
 }
 export function foreignHooks(hooksByEvent, label, isOurs) {
   const out = [];

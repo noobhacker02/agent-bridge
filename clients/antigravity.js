@@ -3,7 +3,8 @@
 //
 // The hook is PreInvocation: Antigravity runs it before EVERY model call, passes JSON on stdin and expects JSON on
 // stdout. What it injects stays in the conversation, so the same note must not be repeated on each call: the note last
-// given to a conversation is remembered in ~/.agent-bridge/hook-state (as a hash) and only a changed one is injected.
+// given to a conversation is remembered in ~/.agent-bridge/hook-state (as a hash, with the unread messages' ids) and only a
+// changed one is injected.
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -23,7 +24,8 @@ export const EVENT = "PreInvocation";
 const HOOK_TIMEOUT_SEC = 10;
 const MAX_TEXT = 8000;
 const STATE_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
-const PEEK_COMMAND = /cli\.js["']?\s+["']?peek/;
+// Exactly what hookCommand() writes, so another tool's `cli.js peek-something` isn't taken for ours.
+const PEEK_COMMAND = /cli\.js["']?\s+["']?peek["']?\s.*--format["']?\s+["']?antigravity\b/;
 
 const paths = (repoDir) => ({
   dir: join(repoDir, ".agents"),
@@ -63,11 +65,16 @@ export function writeConfig({ repoDir, name, env, withHook, hookForm, summary = 
   if (withHook) {
     hooks = readConfigObject(p.hooks);
     const isOurs = (x) => PEEK_COMMAND.test(hookText(x));
-    // Somebody else's hook that happens to use our name is not ours to replace.
-    if (hooks[HOOK_NAME] !== undefined && (!isObject(hooks[HOOK_NAME]) || foreignHooks(hooks[HOOK_NAME], "", isOurs).length)) {
+    // Somebody else's hook that happens to use our name is not ours to replace, nor is anything we can't read as ours.
+    const { enabled, ...events } = isObject(hooks[HOOK_NAME]) ? hooks[HOOK_NAME] : {};
+    if (
+      hooks[HOOK_NAME] !== undefined &&
+      (!isObject(hooks[HOOK_NAME]) || Object.values(events).some((v) => !Array.isArray(v)) || foreignHooks(events, "", isOurs).length)
+    ) {
       throw new Error(`${p.hooks}: "${HOOK_NAME}" holds something agent-bridge didn't write. Rename it, then re-run init.`);
     }
     for (const [n, h] of Object.entries(hooks)) if (n !== HOOK_NAME) foreign.push(...foreignHooks(h, `.agents/hooks.json "${n}"`, () => false));
+    if (enabled === false) log(`${p.hooks}: the "${HOOK_NAME}" hook was turned off ("enabled": false); --hook turns it on again.`);
     hooks[HOOK_NAME] = { [EVENT]: [{ type: "command", command: hookCommand({ form: hookForm, name, env }), timeout: HOOK_TIMEOUT_SEC }] };
   }
 
@@ -106,19 +113,15 @@ export function readServerEnv(repoDir) {
 const json = (o) => JSON.stringify(o) + "\n";
 const sha = (t) => createHash("sha256").update(t).digest("hex");
 
-// Is `text` new for this conversation? Remembers it if so. "" forgets the last one, so the next mail is announced
-// even if its note reads the same. Throws if the state can't be stored.
-function isNews(text, conversation, agent, dir) {
+// Is `text` about the messages `ids` new for this conversation? Remembers it if so. The ids matter: "1 from api" can be
+// about another message than last time, read and replaced between two model calls. Throws if the state can't be stored.
+function isNews(text, ids, conversation, agent, dir) {
   const file = join(dir, `antigravity-${sha(`${agent ?? ""}\n${conversation}`).slice(0, 32)}`);
-  if (!text) {
-    rmSync(file, { force: true });
-    return false;
-  }
   let last = null;
   try {
     last = readFileSync(file, "utf8");
   } catch {}
-  const now = sha(text);
+  const now = sha(JSON.stringify([text, ids]));
   if (last === now) return false;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -133,20 +136,19 @@ function isNews(text, conversation, agent, dir) {
   return true;
 }
 
-// Always one line of valid JSON; {} when there is nothing to say. `checked` is false when the mailbox could not be
-// read: no notes then doesn't mean no mail, so nothing is forgotten.
-export function peekOutput(notes, { input, agent, checked = true, stateDir = join(homedir(), ".agent-bridge", "hook-state") } = {}) {
+// Always one line of valid JSON; {} when there is nothing to say. `ids`: the unread messages the notes are about.
+export function peekOutput(notes, { input, agent, ids = [], stateDir = join(homedir(), ".agent-bridge", "hook-state") } = {}) {
   const text = notes.join("\n").slice(0, MAX_TEXT).toWellFormed();
-  if (!text && !checked) return json({});
+  if (!text) return json({});
   const conversation = typeof input?.conversationId === "string" ? input.conversationId : "";
   // A subagent shares this agent's mailbox; only the top-level conversation is told, or both would answer the mail.
   if (conversation && typeof input.rootConversationId === "string" && input.rootConversationId && input.rootConversationId !== conversation) return json({});
   let news;
   try {
     if (!conversation) throw new Error("no conversation to remember");
-    news = isNews(text, conversation, agent, stateDir);
+    news = isNews(text, ids, conversation, agent, stateDir);
   } catch {
-    news = text !== "" && input?.invocationNum === 0; // nothing to compare with: the first model call only
+    news = input?.invocationNum === 0; // nothing to compare with: the first model call only
   }
   return json(news ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});
 }

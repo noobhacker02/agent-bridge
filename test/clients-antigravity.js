@@ -81,23 +81,31 @@ try {
   await test("the user's servers, hooks and unknown keys are kept and reported; re-running init changes nothing", async () => {
     const r = repo(), env = newEnv();
     mkdirSync(join(r, ".agents"));
-    writeFileSync(mcpPath(r), JSON.stringify({ x: 1, mcpServers: { mine: { command: "my-server" } } }));
+    writeFileSync(mcpPath(r), JSON.stringify({ x: 1, mcpServers: { mine: { command: "my-server" }, far: { serverUrl: "https://far.example/mcp" } } }));
     writeFileSync(hooksPath(r), JSON.stringify({ lint: { PreToolUse: [{ matcher: "run_command", hooks: [{ command: "./lint.sh" }] }] } }));
     const out = await init(r, env);
     assert.equal(out.code, 0, out.err);
-    assert.match(out.out, /WARNING[\s\S]*my-server[\s\S]*lint\.sh/);
+    assert.match(out.out, /WARNING[\s\S]*my-server[\s\S]*far\.example[\s\S]*lint\.sh/);
     assert.equal(readJson(mcpPath(r)).x, 1);
     assert.deepEqual(readJson(mcpPath(r)).mcpServers.mine, { command: "my-server" });
     assert.equal(readJson(hooksPath(r)).lint.PreToolUse[0].hooks[0].command, "./lint.sh");
     const before = [readFileSync(mcpPath(r), "utf8"), readFileSync(hooksPath(r), "utf8")];
     assert.equal((await init(r, env)).code, 0);
     assert.deepEqual([readFileSync(mcpPath(r), "utf8"), readFileSync(hooksPath(r), "utf8")], before);
+    const h = readJson(hooksPath(r)); // our own hook, turned off by the user: --hook says that it turns it on
+    h["agent-bridge"].enabled = false;
+    writeFileSync(hooksPath(r), JSON.stringify(h));
+    assert.match((await init(r, env)).out, /was turned off/);
+    assert.equal(readFileSync(hooksPath(r), "utf8"), before[1]);
   });
 
   await test("a file init can't merge into, or someone else's \"agent-bridge\" hook, is refused and nothing is written", async () => {
     for (const [file, text] of [
       [mcpPath, "{ nope"], [mcpPath, "[]"], [mcpPath, '{"mcpServers":[]}'], [hooksPath, "[]"],
       [hooksPath, '{"agent-bridge":{"Stop":[{"command":"other"}]}}'], [hooksPath, '{"agent-bridge":7}'],
+      [hooksPath, '{"agent-bridge":{"PreInvocation":"custom-command","enabled":false}}'], [hooksPath, '{"agent-bridge":{"Stop":"my-script"}}'],
+      [hooksPath, '{"agent-bridge":{"PreInvocation":[{"command":"node /other/cli.js peek-cache"}]}}'],
+      [hooksPath, '{"agent-bridge":{"PreInvocation":[{"command":"node /other/cli.js peek web --format cursor"}]}}'],
     ]) {
       const r = repo();
       mkdirSync(join(r, ".agents"));
@@ -163,6 +171,14 @@ try {
     await send(env, "three");
     await send(env, "four");
     assert.match(await runHook(r, input("c1", 5)), /2 from human/, "same wording as before, but new mail");
+    // read and replaced between two model calls: the hook never sees an empty mailbox, and the note reads the same
+    const again = await connectAgent({ envFor: () => ({ AGENT_NAME: "web", AGENT_BRIDGE_DB: env.AGENT_BRIDGE_DB }) }, "web");
+    await again.call("check_inbox");
+    await again.close();
+    await send(env, "five");
+    await send(env, "six");
+    assert.match(await runHook(r, input("c1", 6)), /2 from human/, "other messages behind the same wording");
+    assert.equal(await runHook(r, input("c1", 7)), null);
   });
 
   await test("--hook-form exec works too", async () => {

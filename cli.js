@@ -238,7 +238,7 @@ async function main() {
       // .claude/settings*.json, and answers to it must be JSON (see clients/cursor.js).
       let hookInput = null;
       let imported = false;
-      let checked = false; // the mailbox was read, so no notes means no mail
+      let ids = []; // which messages the note is about (Antigravity: tells new mail from mail already announced)
       if (format === "antigravity") hookInput = await cursorClient.readHookInput();
       else if (format === "cursor" || (!flagValue("--format") && cursorClient.looksLikeCursorEnv(process.env))) {
         hookInput = await cursorClient.readHookInput();
@@ -251,7 +251,7 @@ async function main() {
       }
       const emit = () => {
         const mod = CLIENT_MODULES[format];
-        if (mod) process.stdout.write(mod.peekOutput(notes, { event, input: hookInput, agent: args[0], checked }));
+        if (mod) process.stdout.write(mod.peekOutput(notes, { event, input: hookInput, agent: args[0], ids }));
       };
       try {
         // --set KEY=VALUE (exec-form hooks): the values init wrote into the local, uncommitted
@@ -307,10 +307,12 @@ async function main() {
         // Short busy timeout: on SQLite the read is synchronous, so the race below can't cut it short (R1-08).
         const store = await createStore({ env, agentName: agent, busyTimeoutMs: 1500 });
         const summary = await Promise.race([
-          store.unreadSummary(),
+          store.unreadSummary().then(async (s) => {
+            if (format === "antigravity" && s.length) ids = (await store.inbox({ limit: 20, markRead: false })).map((m) => String(m.id));
+            return s;
+          }),
           new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000)),
         ]);
-        checked = true;
         if (summary.length) {
           const who = summary.map((s) => `${s.n} from ${s.from_agent}`).join(", ");
           notes.push(`[agent-bridge] You have unread bridge messages (${who}). Call check_inbox when relevant.`);

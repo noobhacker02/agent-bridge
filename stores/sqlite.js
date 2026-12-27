@@ -197,8 +197,9 @@ export class SqliteStore {
     };
   }
 
-  async listAgents() {
-    this.touchLastSeen();
+  // touch: false for `cli.js status`: looking must not make the caller's agent seem active.
+  async listAgents({ touch = true } = {}) {
+    if (touch) this.touchLastSeen();
     return this.db
       .prepare(`SELECT name, description, project_dir, last_seen FROM agents ORDER BY name`)
       .all()

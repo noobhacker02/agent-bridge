@@ -1,6 +1,7 @@
 // `cli.js status`: rows, wording, --json, and what a backend doesn't know.
 //   node test/status.js      (no Postgres needed)
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { connectAgent, runCli, summary, test } from "./harness.js";
 import { relayLocalBackend, sqliteBackend } from "./backends.js";
 import { ACTIVE_MS, ago, collectStatus, renderStatus } from "../status.js";
@@ -58,6 +59,42 @@ await test("states: active up to 5 minutes, then idle; no last-seen time is unkn
   };
   assert.deepEqual((await collectStatus(store, now)).map((r) => r.state), ["active", "idle", "unknown"]);
   assert.deepEqual([0, 59_999, 60_000, 3_599_999, 3_600_000, 47 * 3_600_000, 72 * 3_600_000].map(ago), ["just now", "just now", "1 min ago", "59 min ago", "1 h ago", "47 h ago", "3 days ago"]);
+});
+
+await test("looking doesn't make a local agent active; elsewhere the caller's row says that it does", async () => {
+  const b = await sqliteBackend();
+  try {
+    await (await connectAgent(b, "api")).close();
+    const db = new DatabaseSync(b.envFor("api").AGENT_BRIDGE_DB);
+    const old = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    db.prepare("UPDATE agents SET last_seen = ? WHERE name = 'api'").run(old);
+    assert.match(rowOf((await runCli(["status"], b.envFor("api"))).out, "api"), /idle\s+2 h ago/);
+    assert.equal(db.prepare("SELECT last_seen FROM agents WHERE name = 'api'").get().last_seen, old);
+    db.close();
+  } finally {
+    await b.cleanup();
+  }
+  const now = Date.now();
+  const rows = await collectStatus({
+    whoami: async () => ({ agent: "a", unread: 0 }),
+    listAgents: async () => ["a", "b"].map((name) => ({ name, last_seen: new Date(now).toISOString() })),
+  }, now);
+  assert.deepEqual(rows.map((r) => r.self), [true, undefined]);
+  assert.match(renderStatus(rows, { backend: "relay", now }), /^a = you: this look counts/m);
+});
+
+await test("an agent named like a built-in property has 0 unread, not a function", async () => {
+  const [row] = await collectStatus({ unreadCounts: () => ({}), listAgents: async () => [{ name: "constructor", last_seen: null }] });
+  assert.equal(row.unread, 0);
+});
+
+await test("a count the backend calls incomplete is shown with its warning, in the table and in the rows", async () => {
+  const rows = await collectStatus({
+    whoami: async () => ({ agent: "a", unread: 0, warnings: ["The channel scan is INCOMPLETE"] }),
+    listAgents: async () => [{ name: "a", last_seen: null }, { name: "b", last_seen: null }],
+  });
+  assert.deepEqual(rows.map((r) => r.warnings), [["The channel scan is INCOMPLETE"], undefined]);
+  assert.match(renderStatus(rows, { backend: "slack" }), /^WARNING \(a\): The channel scan is INCOMPLETE$/m);
 });
 
 await test("another agent's description can't move the cursor, add a line or fill the screen", () => {
