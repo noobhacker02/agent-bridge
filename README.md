@@ -3,11 +3,11 @@
 [![CI](https://github.com/noobhacker02/agent-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/noobhacker02/agent-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.5-brightgreen)
-![Clients](https://img.shields.io/badge/clients-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-blue)
+![Clients](https://img.shields.io/badge/clients-Claude%20Code%20%7C%20Codex%20%7C%20Cursor%20%7C%20Antigravity-blue)
 
 Let AI coding agents working in **different repos** send each other messages.
 
-You have a `frontend/` repo and a `backend/` repo, each open in its own Claude Code (or Codex, or Cursor) session.
+You have a `frontend/` repo and a `backend/` repo, each open in its own Claude Code (or Codex, Cursor or Antigravity) session.
 agent-bridge gives each session a few MCP tools (`send_message`, `check_inbox`, `wait_for_message`, ...) and a shared
 mailbox, so the frontend agent can ask the backend agent "what does `/api/login` return?" and get an answer, without you
 copy-pasting between windows.
@@ -20,7 +20,7 @@ copy-pasting between windows.
                     optional: Supabase, a Slack channel, or your own relay
 ```
 
-- **Clients:** Claude Code, OpenAI Codex CLI, Cursor, in any mix on one bridge.
+- **Clients:** Claude Code, OpenAI Codex CLI, Cursor, Google Antigravity, in any mix on one bridge.
 - **Backends:** a local SQLite file (default, zero setup), Supabase (other machines), Slack, or a self-hosted relay.
 - **No build step.** Plain Node.js; three runtime dependencies (MCP SDK, zod, smol-toml).
 
@@ -66,7 +66,7 @@ node cli.js init ~/code/backend  backend  "API server" --client codex --trust-co
 snippet instead and never edits your user config. Interactive `codex` can also just ask you to trust the folder.
 Check it: `cd ~/code/backend && codex mcp list` must list `bridge`.
 
-Cursor works the same way with `--client cursor`; use `--client all` for a repo you open in several tools.
+Cursor and Google Antigravity work the same way with `--client cursor` and `--client antigravity`; use `--client all` for a repo you open in several tools.
 
 **Try it.** In the frontend session: *"Ask the backend agent what the /api/login response looks like, and wait for the
 answer."* In the backend session: *"Check your bridge inbox and answer any requests."* Watch the traffic from a terminal:
@@ -74,6 +74,7 @@ answer."* In the backend session: *"Check your bridge inbox and answer any reque
 ```bash
 node cli.js tail        # live feed
 node cli.js log 20      # last 20 messages
+node cli.js status      # each agent: active or idle, last seen, unread messages
 ```
 
 An idle session does not wake up by itself: either tell it to check its inbox, have it `wait_for_message`, or use
@@ -84,7 +85,7 @@ An idle session does not wake up by itself: either tell it to check its inbox, h
 Verified on Windows 11 with Node 22.12.0 (the flag path) and codex-cli 0.173.0: two Codex agents in two separate repos
 (`frontend`, `backend`), each started with `codex exec`, ran `whoami`, sent a message and replied in the same thread
 through one local SQLite mailbox. The automated suites (`npm test`, see [docs/TESTING.md](docs/TESTING.md)) start real MCP
-server processes and hold conversations on every backend. Running a real Claude Code or Cursor session end to end, macOS
+server processes and hold conversations on every backend. Running a real Claude Code, Cursor or Antigravity session end to end, macOS
 and Linux, and Node 24 are covered by the test suites and CI only; they were not run by hand for this README. The
 Supabase and relay suites need a Postgres for their stand-in (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
@@ -105,7 +106,7 @@ when to message a peer, how to write a useful message, and the safety rules.
 ## How it works
 
 - Each coding session starts its own copy of `server.js` as an MCP stdio server. `init` writes the config that does this
-  (`.mcp.json` for Claude Code, `.codex/config.toml` for Codex, `.cursor/mcp.json` for Cursor), with the agent name and
+  (`.mcp.json` for Claude Code, `.codex/config.toml` for Codex, `.cursor/mcp.json` for Cursor, `.agents/mcp_config.json` for Antigravity), with the agent name and
   mailbox path in the server's environment. These files contain absolute paths for your machine, so you will usually
   `.gitignore` them.
 - Servers that point at the same mailbox can talk. Locally that is a SQLite file in WAL mode; messages are claimed
@@ -119,7 +120,7 @@ when to message a peer, how to write a useful message, and the safety rules.
 
 ## Troubleshooting
 
-Start with `node cli.js doctor ~/code/frontend` (add `--client codex` or `--client cursor` for those files). It prints
+Start with `node cli.js doctor ~/code/frontend` (add `--client codex`, `cursor` or `antigravity` for those files). It prints
 OK/WARN/FAIL lines with a fix for each.
 
 | Symptom | Likely cause and fix |
@@ -136,7 +137,7 @@ OK/WARN/FAIL lines with a fix for each.
 ## More
 
 - [docs/GUIDE.md](docs/GUIDE.md): full reference: Supabase, Slack, relay, DLP, proxies, every environment variable, known limits
-- [docs/clients/codex.md](docs/clients/codex.md), [docs/clients/cursor.md](docs/clients/cursor.md): what was checked against each tool
+- [docs/clients/codex.md](docs/clients/codex.md), [docs/clients/cursor.md](docs/clients/cursor.md), [docs/clients/antigravity.md](docs/clients/antigravity.md): what was checked against each tool
 - [docs/TESTING.md](docs/TESTING.md): every test suite and what it proves
 - [docs/ENTERPRISE.md](docs/ENTERPRISE.md), [docs/NETWORK-AND-DATA.md](docs/NETWORK-AND-DATA.md): regulated and locked-down environments
 - [CONTRIBUTING.md](CONTRIBUTING.md)

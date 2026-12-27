@@ -1,5 +1,6 @@
 // Multi-client suite: init --client parsing, the agent-bridge skill, doctor <repo> per client.
-// The client-specific writers have their own suites (test/clients-codex.js, test/clients-cursor.js).
+// The client-specific writers have their own suites (test/clients-codex.js, test/clients-cursor.js,
+// test/clients-antigravity.js).
 //   node test/clients.js      (no Postgres needed)
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { baseEnv } from "./harness.js";
 const entryFor = (client, r) =>
   client === "codex"
     ? parseToml(readFileSync(join(r, ".codex", "config.toml"), "utf8")).mcp_servers.bridge
-    : JSON.parse(readFileSync(join(r, client === "cursor" ? ".cursor/mcp.json" : ".mcp.json"), "utf8")).mcpServers.bridge;
+    : JSON.parse(readFileSync(join(r, { claude: ".mcp.json", cursor: ".cursor/mcp.json", antigravity: ".agents/mcp_config.json" }[client]), "utf8")).mcpServers.bridge;
 
 // Start the server the way that tool does: its command, args and env, in the repo (Codex: the entry's cwd).
 async function launch(client, r) {
@@ -42,6 +43,7 @@ const SKILL_AT = {
   claude: [".claude", "skills", "agent-bridge", "SKILL.md"],
   cursor: [".cursor", "skills", "agent-bridge", "SKILL.md"],
   codex: [".agents", "skills", "agent-bridge", "SKILL.md"],
+  antigravity: [".agents", "skills", "agent-bridge", "SKILL.md"],
 };
 
 try {
@@ -176,17 +178,17 @@ try {
     const r = repo();
     const out = await runCli(["init", r, "front", "--client", "all", "--hook"], env);
     assert.equal(out.code, 0, out.err);
-    for (const f of [".mcp.json", ".claude/settings.local.json", ".cursor/mcp.json", ".cursor/hooks.json", ".codex/config.toml", ".codex/hooks.json"]) {
+    for (const f of [".mcp.json", ".claude/settings.local.json", ".cursor/mcp.json", ".cursor/hooks.json", ".codex/config.toml", ".codex/hooks.json", ".agents/mcp_config.json", ".agents/hooks.json"]) {
       assert.ok(existsSync(join(r, f)), f);
     }
     for (const c of Object.keys(SKILL_AT)) assert.equal(readFileSync(join(r, ...SKILL_AT[c]), "utf8"), SKILL_SRC, c);
-    for (const c of ["claude", "cursor", "codex"]) assert.equal(entryFor(c, r).env.AGENT_NAME, "front", c);
+    for (const c of Object.keys(SKILL_AT)) assert.equal(entryFor(c, r).env.AGENT_NAME, "front", c);
   });
 
-  await test("a Claude Code agent, a Cursor agent and a Codex agent, each started from its own tool's config, talk on one bridge", async () => {
+  await test("a Claude Code, a Cursor, a Codex and an Antigravity agent, each started from its own tool's config, talk on one bridge", async () => {
     const shared = { HOME, AGENT_BRIDGE_DB: join(tmp, "mixed.db") };
-    const repos = { claude: repo(), cursor: repo(), codex: repo() };
-    const names = { claude: "api", cursor: "web", codex: "jobs" };
+    const repos = { claude: repo(), cursor: repo(), codex: repo(), antigravity: repo() };
+    const names = { claude: "api", cursor: "web", codex: "jobs", antigravity: "docs" };
     for (const c of Object.keys(repos)) {
       const out = await runCli(["init", repos[c], names[c], `the ${names[c]} project`, "--client", c, "--no-skill"], shared);
       assert.equal(out.code, 0, out.err);
@@ -206,6 +208,14 @@ try {
       const thread = got.match(/thread[_ ]id[:= ]+"?([0-9a-f-]{36})/i)?.[1] ?? got.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/)[1];
       await a.claude.call("send_message", { to: "jobs", body: "today 16:00 UTC", type: "response", thread_id: thread });
       assert.match(await a.codex.call("wait_for_message", { timeout_seconds: 5 }), /today 16:00 UTC/);
+      // and Antigravity both ways: asked by Claude, answers in the thread, then asks Codex
+      await a.claude.call("send_message", { to: "docs", body: "please document userId" });
+      const ask = await a.antigravity.call("check_inbox");
+      assert.match(ask, /from: api[\s\S]*document userId/);
+      await a.antigravity.call("send_message", { to: "api", body: "documented", type: "response", thread_id: ask.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/)[1] });
+      assert.match(await a.claude.call("check_inbox"), /from: docs[\s\S]*documented/);
+      await a.antigravity.call("send_message", { to: "jobs", body: "is the export format stable?" });
+      assert.match(await a.codex.call("check_inbox"), /from: docs[\s\S]*export format/);
       const agents = await a.cursor.call("list_agents");
       for (const n of Object.values(names)) assert.match(agents, new RegExp(`"${n}"`));
     } finally {

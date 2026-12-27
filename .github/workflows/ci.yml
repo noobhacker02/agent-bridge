@@ -84,8 +84,8 @@ jobs:
         run: node test/doctor.js
       - name: Managed installs (managed-mcp.json, agent name from the project folder)
         run: node test/managed.js
-      - name: Coding-tool clients (--client, skill, Codex, Cursor)
-        run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js
+      - name: Coding-tool clients (--client, skill, Codex, Cursor, Antigravity) and status
+        run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js && node test/clients-antigravity.js && node test/status.js
       - name: Adversary round 4 regressions (multi-client init, doctor, hooks)
         run: node test/regressions-r4.js
       - name: Keyed audit log (HMAC chain, startup verification, pinned head) and the no-Postgres runner
@@ -142,8 +142,8 @@ jobs:
         run: node test/regressions-r3-config.js
       - name: Managed installs (Postgres part skipped)
         run: node test/managed.js
-      - name: Coding-tool clients (--client, skill, Codex, Cursor)
-        run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js
+      - name: Coding-tool clients (--client, skill, Codex, Cursor, Antigravity) and status
+        run: node test/clients.js && node test/clients-codex.js && node test/clients-cursor.js && node test/clients-antigravity.js && node test/status.js
       - name: Adversary round 4 regressions (multi-client init, doctor, hooks)
         run: node test/regressions-r4.js
       - name: Keyed audit log (HMAC chain, startup verification, pinned head) and the no-Postgres runner

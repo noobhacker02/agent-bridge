@@ -14,16 +14,17 @@ import { CLIENTS, FileTx, PEEK_ENV_KEYS, PEEK_PROCESS_KEYS, PEEK_REEXEC_GUARD, i
 import * as claudeClient from "./clients/claude.js";
 import * as cursorClient from "./clients/cursor.js";
 import * as codexClient from "./clients/codex.js";
+import * as antigravityClient from "./clients/antigravity.js";
 import { SQLITE_FLAG, sqliteNodeOptions } from "./sqlite-flag.js";
 import { installSkill } from "./clients/skill.js";
 
-const CLIENT_MODULES = { claude: claudeClient, cursor: cursorClient, codex: codexClient };
+const CLIENT_MODULES = { claude: claudeClient, cursor: cursorClient, codex: codexClient, antigravity: antigravityClient };
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const HELP = `agent-bridge CLI
 
 Setup
-  init <repo> <name> ["desc"] [--client claude|cursor|codex|all] [--hook] [--no-skill] [--trust-codex]
+  init <repo> <name> ["desc"] [--client claude|cursor|codex|antigravity|all] [--hook] [--no-skill] [--trust-codex]
        [--supabase | --relay | --slack] [--token-file <path>]
                                   wire a repo to the bridge for each client (default claude): its MCP
                                   config, the agent-bridge skill, and with --hook the unread-mail hook
@@ -35,6 +36,7 @@ Setup
                                   settings in env, each project's agent named after its folder
 Watching (local: all traffic; Supabase: traffic of the agent whose token you use)
   whoami | agents | log [n] | tail
+  status [--json]                 each agent: active or idle, when it last used the bridge, unread messages
   send <to> <text...>             send as AGENT_NAME (local, default "human") or as the token's agent
                                   (the text is taken verbatim, flag-looking words included; "--" ends options)
   peek [name] [--set K=V ...]     print an "unread mail" note if any (used by the hook; --set passes
@@ -49,8 +51,8 @@ Supabase admin (needs SUPABASE_URL + SUPABASE_SECRET_KEY)
   limits [--rate N] [--max-unread N] [--max-mb-day N]
                                        show or change the per-agent abuse limits
   purge [days=30]                      delete messages older than N days
-  doctor [repo] [--probe] [--client C] diagnose the setup (this shell, or the repo's .mcp.json, .cursor/mcp.json
-                                       or .codex/config.toml); exit 1 on FAIL.
+  doctor [repo] [--probe] [--client C] diagnose the setup (this shell, or the repo's .mcp.json, .cursor/mcp.json,
+                                       .codex/config.toml or .agents/mcp_config.json); exit 1 on FAIL.
                                        With a repo, the network check needs --probe (it sends the agent's token)
   save-token <name>                    read a token from stdin into ~/.agent-bridge/tokens/<name>.token
 Relay admin: the same commands (add-agent ... purge) work against a self-hosted relay.js when
@@ -71,7 +73,7 @@ AGENT_BRIDGE_TOKEN or AGENT_BRIDGE_TOKEN_FILE (Supabase, relay), RELAY_URL (rela
 SLACK_BOT_TOKEN or SLACK_BOT_TOKEN_FILE (Slack). See README.md.`;
 
 const VALUE_FLAGS = new Set(["--token-file", "--rate", "--max-unread", "--max-mb-day", "--set", "--hook-form", "--from", "--to", "--node", "--server", "--client", "--format", "--event", "--cursor-events", "--head"]);
-const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex", "--require-keyed"]);
+const BOOL_FLAGS = new Set(["--hook", "--no-skill", "--probe", "--relay", "--save", "--slack", "--supabase", "--check", "--trust-codex", "--require-keyed", "--json"]);
 // "send <to> <text...>" takes the text verbatim (words that look like flags, even "--rate=5", stay in the message). This is
 // cut from the raw arguments before any flag handling: only what comes before <to> is parsed as options, and a "--" there
 // (or straight after <to>, when more follows) ends them.
@@ -117,16 +119,16 @@ const withoutStartupSets = (args) =>
 // Let stdout/stderr drain before process.exit(), which can cut off piped output on some platforms.
 const flush = () => new Promise((r) => process.stdout.write("", () => process.stderr.write("", r)));
 
-// --client claude|cursor|codex|all, repeatable or comma-separated. Default: claude.
+// --client claude|cursor|codex|antigravity|all, repeatable or comma-separated. Default: claude.
 function clientsFromFlags() {
   const vals = argv.flatMap((a, i) => (a === "--client" && i + 1 < argv.length ? argv[i + 1].split(",") : []));
-  if (argv.includes("--client") && !vals.length) throw new Error("--client needs a value: claude, cursor, codex or all");
+  if (argv.includes("--client") && !vals.length) throw new Error("--client needs a value: claude, cursor, codex, antigravity or all");
   const out = new Set();
   for (const v of vals.length ? vals : ["claude"]) {
     const c = v.trim().toLowerCase();
     if (c === "all") CLIENTS.forEach((x) => out.add(x));
     else if (CLIENTS.includes(c)) out.add(c);
-    else throw new Error(`--client: unknown client "${v}" (use claude, cursor, codex or all)`);
+    else throw new Error(`--client: unknown client "${v}" (use claude, cursor, codex, antigravity or all)`);
   }
   return [...out];
 }
@@ -179,6 +181,14 @@ async function main() {
       break;
     }
 
+    case "status": {
+      const { collectStatus, renderStatus } = await import("./status.js");
+      const store = await createStore({ agentName: process.env.AGENT_NAME || "human" });
+      const rows = await collectStatus(store);
+      console.log(flags.has("--json") ? JSON.stringify(rows, null, 2) : renderStatus(rows, { backend: store.describe() }));
+      break;
+    }
+
     case "log": {
       const store = await createStore({ agentName: process.env.AGENT_NAME || "human" });
       (await listRecent(store, { limit: Number(args[0] || 20) })).forEach((m) => console.log(line(m)));
@@ -218,7 +228,7 @@ async function main() {
     case "peek": {
       // Used as a Claude Code UserPromptSubmit hook: stdout is added to the agent's context.
       // Never fails loudly: a broken bridge must not block the user's prompt.
-      // --format claude|cursor|codex picks what the client's hook runner expects (plain text or JSON);
+      // --format claude|cursor|codex|antigravity picks what the client's hook runner expects (plain text or JSON);
       // --event names the hook event for clients whose output differs per event (Cursor).
       let format = flagValue("--format") || "claude";
       let event = flagValue("--event");
@@ -228,7 +238,9 @@ async function main() {
       // .claude/settings*.json, and answers to it must be JSON (see clients/cursor.js).
       let hookInput = null;
       let imported = false;
-      if (format === "cursor" || (!flagValue("--format") && cursorClient.looksLikeCursorEnv(process.env))) {
+      let checked = false; // the mailbox was read, so no notes means no mail
+      if (format === "antigravity") hookInput = await cursorClient.readHookInput();
+      else if (format === "cursor" || (!flagValue("--format") && cursorClient.looksLikeCursorEnv(process.env))) {
         hookInput = await cursorClient.readHookInput();
         const ev = format === "cursor" ? null : cursorClient.detectCursorInput(hookInput);
         if (ev !== null) {
@@ -239,7 +251,7 @@ async function main() {
       }
       const emit = () => {
         const mod = CLIENT_MODULES[format];
-        if (mod) process.stdout.write(mod.peekOutput(notes, { event, input: hookInput }));
+        if (mod) process.stdout.write(mod.peekOutput(notes, { event, input: hookInput, agent: args[0], checked }));
       };
       try {
         // --set KEY=VALUE (exec-form hooks): the values init wrote into the local, uncommitted
@@ -262,8 +274,8 @@ async function main() {
         }
         if (Object.keys(startup).length && process.env[PEEK_REEXEC_GUARD] !== "1") {
           // Run again, once, with the settings in the child's real environment (R2-12). The guard stops a loop.
-          // Cursor wants JSON on stdout whatever happens: the child's answer is passed on only if it is JSON.
-          const asCursor = format === "cursor";
+          // Cursor and Antigravity want JSON on stdout whatever happens: the child's answer is passed on only if it is JSON.
+          const asCursor = format === "cursor" || format === "antigravity";
           const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...withoutStartupSets(argv), ...(imported ? ["--format", "cursor", ...(event ? ["--event", event] : [])] : [])], {
             env: { ...process.env, ...startup, [PEEK_REEXEC_GUARD]: "1" },
             input: asCursor ? JSON.stringify(hookInput ?? {}) : undefined,
@@ -298,6 +310,7 @@ async function main() {
           store.unreadSummary(),
           new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000)),
         ]);
+        checked = true;
         if (summary.length) {
           const who = summary.map((s) => `${s.n} from ${s.from_agent}`).join(", ");
           notes.push(`[agent-bridge] You have unread bridge messages (${who}). Call check_inbox when relevant.`);
@@ -416,7 +429,7 @@ async function main() {
         }
       }
 
-      // Which coding tools to wire: --client claude|cursor|codex|all (repeatable or comma-separated); default claude.
+      // Which coding tools to wire: --client claude|cursor|codex|antigravity|all (repeatable or comma-separated); default claude.
       const clients = clientsFromFlags();
       const summary = slack ? "slack " + env.SLACK_CHANNEL_ID : relay ? "relay " + env.RELAY_URL : supabase ? "supabase" : "local " + env.AGENT_BRIDGE_DB;
       const notes = proxyNotes.length
@@ -668,7 +681,7 @@ async function main() {
       let where = "this shell's environment";
       let fromRepo = false;
       if (args[0]) {
-        // --client picks which file to read; default: the first of .mcp.json, .cursor/mcp.json, .codex/config.toml.
+        // --client picks which file to read; default: the first of .mcp.json, .cursor/mcp.json, .codex/config.toml, .agents/mcp_config.json.
         const r = await envFromRepo(args[0], process.env, { client: flagValue("--client") });
         env = r.env;
         execArgv = r.sqliteFlag ? [SQLITE_FLAG] : []; // the coding tool starts the server, not this process

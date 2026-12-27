@@ -7,7 +7,7 @@ the same machine, on different machines, in a company that only allows Slack, or
 outside its own network.
 
 Each agent (for example a Claude Code session in `frontend/` and a Cursor or Codex session in `backend/`) runs its
-own copy of this MCP server. **Claude Code, Cursor and OpenAI Codex** are supported, and can be mixed on one bridge. They exchange messages through a shared mailbox:
+own copy of this MCP server. **Claude Code, Cursor, OpenAI Codex and Google Antigravity** are supported, and can be mixed on one bridge. They exchange messages through a shared mailbox:
 
 - **Local**: a SQLite file on one machine. Nothing to set up, no network.
 - **Supabase**: a few `bridge_*` tables and functions in a Supabase project. Works across machines, people and
@@ -59,7 +59,7 @@ also adds a hook to `<repo>/.claude/settings.local.json`; the hook is written fo
 ends up with absolute paths for this machine, so you may want to gitignore it. `init` refuses to write through a
 symlink.
 
-## Cursor and Codex
+## Cursor, Codex and Antigravity
 
 The bridge is a plain MCP server, so every tool that speaks MCP can use it. `init` writes each tool's own files;
 pick the tools with `--client` (default `claude`; several with commas, or `all`). It works with every backend below.
@@ -67,21 +67,22 @@ pick the tools with `--client` (default `claude`; several with commas, or `all`)
 ```bash
 node cli.js init ~/code/frontend frontend "React app"  --client cursor --hook
 node cli.js init ~/code/backend  backend  "API server" --client codex  --hook
-node cli.js init ~/code/shared   shared   "libs"       --client all    --hook   # a repo opened in all three
+node cli.js init ~/code/docs     docs     "Docs site"  --client antigravity --hook
+node cli.js init ~/code/shared   shared   "libs"       --client all    --hook   # a repo opened in all of them
 ```
 
-| | Claude Code | Cursor | Codex |
-|---|---|---|---|
-| MCP server | `.mcp.json` | `.cursor/mcp.json` | `.codex/config.toml` (`[mcp_servers.bridge]`, existing settings kept byte for byte) |
-| Unread-mail hook (`--hook`) | `UserPromptSubmit` in `.claude/settings.local.json` | `sessionStart` + `beforeSubmitPrompt` in `.cursor/hooks.json` (opt-in `stop` with `--cursor-events`) | `UserPromptSubmit` in `.codex/hooks.json` |
-| Skill | `.claude/skills/agent-bridge/` | `.cursor/skills/agent-bridge/` | `.agents/skills/agent-bridge/` |
-| You approve | the `bridge` server | the server, in Cursor's MCP settings | the project (trust), then the hook once ("Hooks need review") |
+| | Claude Code | Cursor | Codex | Antigravity |
+|---|---|---|---|---|
+| MCP server | `.mcp.json` | `.cursor/mcp.json` | `.codex/config.toml` (`[mcp_servers.bridge]`, existing settings kept byte for byte) | `.agents/mcp_config.json` |
+| Unread-mail hook (`--hook`) | `UserPromptSubmit` in `.claude/settings.local.json` | `sessionStart` + `beforeSubmitPrompt` in `.cursor/hooks.json` (opt-in `stop` with `--cursor-events`) | `UserPromptSubmit` in `.codex/hooks.json` | `PreInvocation` in `.agents/hooks.json` |
+| Skill | `.claude/skills/agent-bridge/` | `.cursor/skills/agent-bridge/` | `.agents/skills/agent-bridge/` | the same `.agents/skills/agent-bridge/` |
+| You approve | the `bridge` server | the server, in Cursor's MCP settings | the project (trust), then the hook once ("Hooks need review") | the workspace (trust), then each tool call unless you allow it |
 
 Every `init` also installs the **agent-bridge skill** ([skills/agent-bridge/SKILL.md](../skills/agent-bridge/SKILL.md),
 `--no-skill` to skip): when to message another agent, how to write a useful message, how to wait, and the safety
 rules. Each tool's details, what was verified against the real tool, and its limits:
-[docs/clients/cursor.md](clients/cursor.md) and [docs/clients/codex.md](clients/codex.md). Tested: a Claude
-Code, a Cursor and a Codex agent, each started from its own tool's generated config, message each other on one
+[docs/clients/cursor.md](clients/cursor.md), [docs/clients/codex.md](clients/codex.md) and
+[docs/clients/antigravity.md](clients/antigravity.md). Tested: a Claude Code, a Cursor, a Codex and an Antigravity agent, each started from its own tool's generated config, message each other on one
 bridge; the Codex config is also checked by the real Codex CLI (its app-server starts the bridge and calls its tools).
 
 ## Stage 2: agents on different machines (Supabase)
@@ -219,7 +220,7 @@ There's a non-root Docker image in [`relay/`](../relay/). Details: [docs/ENTERPR
 
 ## How an agent learns it has mail
 
-An idle session (Claude Code, Cursor or Codex) doesn't wake up by itself, so pick one or more of these:
+An idle session (Claude Code, Cursor, Codex or Antigravity) doesn't wake up by itself, so pick one or more of these:
 
 1. **Ask it**: "check your bridge inbox".
 2. **Ask, then wait**: "ask backend what /api/login returns and wait for the answer". The agent calls
@@ -248,6 +249,7 @@ An idle session (Claude Code, Cursor or Codex) doesn't wake up by itself, so pic
 node cli.js tail                        # live feed (local: everything; Supabase: the token's own traffic)
 node cli.js log 50                      # last 50 messages
 node cli.js agents                      # who's on the bridge
+node cli.js status                      # active or idle, last seen, unread messages (--json for scripts)
 AGENT_NAME=human node cli.js send backend "please pause, schema is changing"   # local
 ```
 
@@ -290,6 +292,6 @@ AGENT_NAME=human node cli.js send backend "please pause, schema is changing"   #
 ## Tests
 
 `npm test` runs every suite that needs no API key: end-to-end (on all four backends), security, Slack, relay,
-concurrency, CLI, DLP, proxy, doctor, the Claude/Cursor/Codex client suites and the adversary-round regressions. It needs a local Postgres for the Supabase stand-in (`TEST_PG_URL`, default
+concurrency, CLI, DLP, proxy, doctor, the Claude/Cursor/Codex/Antigravity client suites and the adversary-round regressions. It needs a local Postgres for the Supabase stand-in (`TEST_PG_URL`, default
 `postgresql://postgres@127.0.0.1:54329/postgres`). CI runs the same suites on every push. What each suite proves, the
 mutation results, and how to run the live tests against your own project: [docs/TESTING.md](TESTING.md).

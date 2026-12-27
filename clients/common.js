@@ -1,4 +1,4 @@
-// Shared pieces for the per-client config writers (Claude Code, Cursor, Codex).
+// Shared pieces for the per-client config writers (Claude Code, Cursor, Codex, Antigravity).
 // Each client gets the same MCP server (server.js) and the same "unread mail" hook (cli.js peek);
 // only the file formats and locations differ.
 
@@ -15,7 +15,7 @@ export const CLI_JS = join(HERE, "cli.js");
 // The MCP server's name in every client's config.
 export const SERVER_NAME = "bridge";
 
-export const CLIENTS = ["claude", "cursor", "codex"];
+export const CLIENTS = ["claude", "cursor", "codex", "antigravity"];
 
 // The only variables an exec-form hook may pass to peek (--set KEY=VALUE).
 export const PEEK_ENV_KEYS = new Set([
@@ -164,7 +164,7 @@ export function peekHook({ form, name, env, extra = [], nodePath = process.execP
 export const ourPeekHook = (name) => new RegExp(`cli\\.js["']?\\s+peek\\s+["']?${name}["']?(\\s|$)`);
 export const hookText = (x) => [x?.command, ...(Array.isArray(x?.args) ? x.args : [])].map(String).join(" ");
 
-// Every client module (clients/claude.js, cursor.js, codex.js) exports:
+// Every client module (clients/claude.js, cursor.js, codex.js, antigravity.js) exports:
 //   writeConfig({ repoDir, name, env, withHook, hookForm, summary, notes, log })
 //                                   write that client's MCP (+ hook) files; log "wrote <file>  (agent ..., summary)"
 //                                   for the MCP file, then the notes (proxy/TLS lines), then the hook file

@@ -205,6 +205,12 @@ export class SqliteStore {
       .map((r) => ({ ...r }));
   }
 
+  // Local-only: { agent: unread count } for everyone with unread mail, for `cli.js status`.
+  unreadCounts() {
+    const rows = this.db.prepare(`SELECT to_agent, COUNT(*) AS n FROM messages WHERE read_at IS NULL GROUP BY to_agent`).all();
+    return Object.fromEntries(rows.map((r) => [r.to_agent, r.n]));
+  }
+
   checkAbuseLimits(to, body) {
     const L = this.limits;
     const since = (ms) => new Date(Date.now() - ms).toISOString();
